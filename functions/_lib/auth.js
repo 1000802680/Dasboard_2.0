@@ -201,13 +201,14 @@ function normalizeUser(row) {
 }
 
 function parsePermissions(raw, role) {
-  const defaults = { ...DEFAULT_PERMISSIONS, panel_admin: String(role || "").toUpperCase() === "ADMINISTRADOR", sessionVersion: 0 };
+  const defaults = { ...DEFAULT_PERMISSIONS, panel_admin: String(role || "").toUpperCase() === "ADMINISTRADOR", aprobado: true, sessionVersion: 0 };
   try {
     const obj = typeof raw === "string" ? JSON.parse(raw || "{}") : raw;
     return {
       ...Object.fromEntries(Object.keys(defaults).map((key) => [key, typeof obj?.[key] === "boolean" ? obj[key] : defaults[key]])),
       asignaciones: normalizeAssignments(obj?.asignaciones),
       empresa: ["Primavera", "Conceptos Gráficos"].includes(String(obj?.empresa || "")) ? String(obj.empresa) : "",
+      aprobado: obj?.aprobado !== false,
       sessionVersion: Number.isSafeInteger(Number(obj?.sessionVersion)) && Number(obj?.sessionVersion) >= 0 ? Number(obj.sessionVersion) : 0,
     };
   } catch { return defaults; }
@@ -268,13 +269,13 @@ async function authenticatedUser(token, env) {
   const userCache = globalThis.__dashboardAuthUserCache || (globalThis.__dashboardAuthUserCache = new Map());
   const cachedUser = userCache.get(cacheKey);
   if (cachedUser && cachedUser.expiresAt > now) {
-    return claims.pwdv !== cachedUser.user.salt || Number(claims.sv || 0) !== Number(cachedUser.user.permisos?.sessionVersion || 0) ? null : cachedUser.user;
+    return cachedUser.user.permisos?.aprobado === false || claims.pwdv !== cachedUser.user.salt || Number(claims.sv || 0) !== Number(cachedUser.user.permisos?.sessionVersion || 0) ? null : cachedUser.user;
   }
   const rows = await authUsersRows(env);
   const row = rows.find((item) => String(item.ID_USUARIO || item._id || "") === String(claims.sub));
   if (!row) return null;
   const user = normalizeUser(row);
-  if (claims.pwdv !== user.salt || Number(claims.sv || 0) !== Number(user.permisos?.sessionVersion || 0)) return null;
+  if (user.permisos?.aprobado === false || claims.pwdv !== user.salt || Number(claims.sv || 0) !== Number(user.permisos?.sessionVersion || 0)) return null;
   userCache.set(cacheKey, { user, expiresAt: now + AUTH_USER_CACHE_TTL_MS });
   if (userCache.size > 500) {
     for (const [key, entry] of userCache) {
@@ -328,6 +329,7 @@ function publicUser(user) {
     id: user.id, username: user.username, nombreCompleto: user.nombreCompleto,
     rol: user.rol, correo: user.correo, fechaRegistro: user.fechaRegistro,
     ultimoAcceso: user.ultimoAcceso, permisos: user.permisos,
+    accesoAprobado: user.permisos?.aprobado !== false,
     enLinea,
     empresa: user.permisos.empresa || "",
   };
@@ -367,15 +369,15 @@ export async function handleAuthRequest(functionName, args, env) {
       const id = crypto.randomUUID();
       const empresa = String(p.empresa || "");
       if (!empresa || !["Primavera", "Conceptos Gráficos"].includes(empresa)) return { ok: false, error: "Selecciona una empresa válida." };
-      const permissions = { ...DEFAULT_PERMISSIONS, cambiar_estado: role === "ADMINISTRADOR", panel_admin: role === "ADMINISTRADOR", empresa };
+      const permissions = { ...DEFAULT_PERMISSIONS, cambiar_estado: role === "ADMINISTRADOR", panel_admin: role === "ADMINISTRADOR", empresa, aprobado: role === "ADMINISTRADOR" };
       await requestTable(env, USERS_TABLE, { method: "POST", rows: [{
         ID_USUARIO: id, USERNAME: username, NOMBRE_COMPLETO: String(p.nombreCompleto || "").trim(),
         ROL: role, HASH_PWD: `pbkdf2-sha256:${ITERATIONS}:${hash}`, SALT: salt,
         FECHA_REGISTRO_ISO: now, ULTIMO_ACCESO_ISO: "", CORREO: String(p.correo || "").trim(),
         PERMISOS_JSON: JSON.stringify(permissions),
       }] });
-      await addAudit(env, { username, role, action: "REGISTRO_USUARIO" });
-      return { ok: true, rol: role, username, nombreCompleto: String(p.nombreCompleto || ""), permisos: permissions, esPrimerUsuario: role === "ADMINISTRADOR", mensaje: role === "ADMINISTRADOR" ? "Cuenta administradora creada. Ya puedes iniciar sesión." : "Usuario creado correctamente. Ya puedes iniciar sesión." };
+      await addAudit(env, { username, role, action: role === "ADMINISTRADOR" ? "REGISTRO_USUARIO" : "SOLICITUD_CUENTA" });
+      return { ok: true, rol: role, username, nombreCompleto: String(p.nombreCompleto || ""), permisos: permissions, esPrimerUsuario: role === "ADMINISTRADOR", aprobacionPendiente: role !== "ADMINISTRADOR", mensaje: role === "ADMINISTRADOR" ? "Cuenta administradora creada." : "Solicitud de cuenta creada. Está pendiente de aprobación del administrador." };
     }
     case "loginUser": {
       const p = args[0] || {};
@@ -391,6 +393,7 @@ export async function handleAuthRequest(functionName, args, env) {
         await addAudit(env, { username: user.username, role: user.rol, action: "LOGIN_FALLIDO", detail: { motivo: "credenciales_invalidas" } });
         return { ok: false, error: "Credenciales incorrectas." };
       }
+      if (user.permisos?.aprobado === false) return { ok: false, error: "Tu cuenta está pendiente de aprobación del administrador. Intenta de nuevo cuando te confirmen el acceso." };
       const token = await makeSession(user, env);
       const updatedAt = new Date().toISOString();
       // El inicio de sesión ya fue validado. Si SeaTable limita solo la
@@ -439,12 +442,31 @@ export async function handleAuthRequest(functionName, args, env) {
         ...Object.fromEntries(Object.keys(defaults).map((key) => [key, typeof input[key] === "boolean" ? input[key] : defaults[key]])),
         asignaciones: normalizeAssignments(parsePermissions(row.PERMISOS_JSON, role).asignaciones),
         empresa: parsePermissions(row.PERMISOS_JSON, role).empresa,
+        aprobado: parsePermissions(row.PERMISOS_JSON, role).aprobado,
         sessionVersion: parsePermissions(row.PERMISOS_JSON, role).sessionVersion,
       };
       if (role === "ADMINISTRADOR") permissions.panel_admin = true;
       await requestTable(env, USERS_TABLE, { method: "PUT", updates: [{ row_id: row._id, row: { PERMISOS_JSON: JSON.stringify(permissions) } }] });
       await addAudit(env, { username: admin.username, role: admin.rol, action: "CAMBIO_PERMISOS", detail: { usuario_objetivo: row.USERNAME, permisos: permissions } });
       return { ok: true, username: row.USERNAME, permisos: permissions };
+    }
+    case "adminAprobarCuenta": {
+      const admin = await requireAdmin(args[0], env);
+      if (admin.error) return { ok: false, error: admin.error };
+      const target = String(args[1] || "").trim().toLocaleLowerCase();
+      const users = await authUsersRows(env);
+      const row = users.find((item) => String(item.USERNAME || "").trim().toLocaleLowerCase() === target);
+      if (!row) return { ok: false, error: "La solicitud de cuenta ya no existe." };
+      if (!row._id) return { ok: false, error: "SeaTable no devolvió el identificador de la cuenta." };
+      const role = String(row.ROL || "USUARIO").toUpperCase();
+      if (role === "ADMINISTRADOR") return { ok: false, error: "La cuenta administradora inicial no requiere aprobación." };
+      const permissions = parsePermissions(row.PERMISOS_JSON, role);
+      if (permissions.aprobado) return { ok: true, username: String(row.USERNAME), mensaje: `La cuenta @${row.USERNAME} ya estaba aprobada.` };
+      permissions.aprobado = true;
+      await requestTable(env, USERS_TABLE, { method: "PUT", updates: [{ row_id: row._id, row: { PERMISOS_JSON: JSON.stringify(permissions) } }] });
+      invalidateAuthUsersRowsCache(env);
+      await addAudit(env, { username: admin.username, role: admin.rol, action: "APROBAR_CUENTA", detail: { usuario_objetivo: row.USERNAME } });
+      return { ok: true, username: String(row.USERNAME), mensaje: `Cuenta @${row.USERNAME} aprobada. Ya puede iniciar sesión.` };
     }
     case "adminEliminarCuenta": {
       const admin = await requireAdmin(args[0], env);

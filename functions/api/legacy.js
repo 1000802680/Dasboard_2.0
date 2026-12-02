@@ -139,7 +139,7 @@ export async function onRequestPost(context) {
           hoja: String(selectorInput?.hoja || "").trim(),
           rowId: String(selectorInput?.rowId || "").trim(),
         };
-        if (selector.numeroOPA.length < 2 || !selector.proyecto || !selector.marca || !selector.hoja || !selector.rowId) {
+        if (selector.numeroOPA.length < 2 || !selector.proyecto || !selector.marca || !selector.hoja) {
           return Response.json({ ok: false, error: "No se recibieron los datos completos de la fila seleccionada." }, { status: 400, headers: { "Cache-Control": "no-store" } });
         }
         // Relee SeaTable y valida la identidad completa de la selección. El
@@ -149,11 +149,13 @@ export async function onRequestPost(context) {
           String(row.O || "").trim().toLocaleLowerCase() === selector.numeroOPA.toLocaleLowerCase() &&
           normalizeHeader(row.P) === normalizeHeader(selector.proyecto) &&
           normalizeHeader(row.M) === normalizeHeader(selector.marca) &&
-          String(row.H || "").trim() === selector.hoja && String(row._id || "").trim() === selector.rowId
+          String(row.H || "").trim() === selector.hoja && (!selector.rowId || String(row._id || "").trim() === selector.rowId)
         );
         if (filaSeleccionada.length !== 1) {
           return Response.json({ ok: false, error: "La fila seleccionada ya cambió o no coincide con OPA, proyecto y marca. Actualiza la tabla y vuelve a intentar; no se eliminó nada." }, { status: 409, headers: { "Cache-Control": "no-store" } });
         }
+        selector.rowId = String(filaSeleccionada[0]._id || "").trim();
+        if (!selector.rowId) return Response.json({ ok: false, error: "SeaTable no identificó la fila para eliminar. No se borró ningún dato." }, { status: 409, headers: { "Cache-Control": "no-store" } });
         const eliminado = await deleteDashboardOPA(env, filaSeleccionada, selector, context);
         try {
           await scheduleBusinessAudit(context, env, {

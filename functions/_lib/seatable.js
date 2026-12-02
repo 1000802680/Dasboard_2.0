@@ -1296,7 +1296,7 @@ export async function deleteDashboardOPA(env, records, selector, context = null)
       for (const rowId of rowIds) successfullyDeleted.push({ tableName, rowId });
     }
     await publishDeletedDashboardRecords(env, successfullyDeleted, "", context);
-    return { numeroOPA: opa, proyecto: project, marca: brand, registrosEliminados: successfullyDeleted.length, hojas: [...grouped.keys()] };
+    return { numeroOPA: opa, proyecto: project, marca: brand, rowId: String(exactRows[0]?._id || rowId), registrosEliminados: successfullyDeleted.length, hojas: [...grouped.keys()] };
   } catch (error) {
     if (successfullyDeleted.length) {
       try { await publishDeletedDashboardRecords(env, successfullyDeleted, "", context); }

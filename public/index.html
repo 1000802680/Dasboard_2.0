@@ -6526,7 +6526,7 @@
           '<td style="min-width:150px;max-width:220px;padding:8px;border-bottom:1px solid #e2e8f0;"><div style="display:flex;flex-wrap:wrap;align-items:center;">' + photos + '</div></td>' +
           '<td style="min-width:210px;padding:10px;border-bottom:1px solid #e2e8f0;white-space:nowrap;">' + estado + '</td>' +
           '<td style="min-width:650px;padding:8px;border-bottom:1px solid #e2e8f0;"><div style="display:grid;grid-template-columns:repeat(3,minmax(145px,1fr));gap:6px;">' + dateCards + '</div></td>' +
-          '<td style="min-width:190px;padding:10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + (puedeEliminarOPA && !filaPendienteConfirmacion && row.O && row.P && row.M && row.H && row._id ? '<button type="button" data-opa-number="' + escapeAttr(row.O) + '" data-opa-project="' + escapeAttr(row.P) + '" data-opa-brand="' + escapeAttr(row.M) + '" data-opa-table="' + escapeAttr(row.H) + '" data-opa-row-id="' + escapeAttr(row._id) + '" onclick="_registrosEliminarOPA(event,this)" title="Eliminar solo esta fila de OPA, proyecto y marca" aria-label="Eliminar fila seleccionada de OPA ' + escapeAttr(row.O) + '" style="display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid #fecaca;border-radius:9px;background:#fff1f2;color:#b91c1c;cursor:pointer;font-size:11px;font-weight:800;box-shadow:0 1px 2px rgba(185,28,28,.10);">🗑️ Eliminar fila seleccionada</button>' : '<span style="color:#94a3b8;font-size:11px;">—</span>') + '</td>' +
+          '<td style="min-width:190px;padding:10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + (puedeEliminarOPA ? '<button type="button" data-opa-number="' + escapeAttr(row.O || '') + '" data-opa-project="' + escapeAttr(row.P || '') + '" data-opa-brand="' + escapeAttr(row.M || '') + '" data-opa-table="' + escapeAttr(row.H || '') + '" data-opa-row-id="' + escapeAttr(row._id || '') + '" onclick="_registrosEliminarOPA(event,this)" title="Eliminar únicamente la fila seleccionada por OPA, proyecto y marca" aria-label="Eliminar fila seleccionada de OPA ' + escapeAttr(row.O || '') + '" ' + (filaPendienteConfirmacion ? 'disabled' : '') + ' style="display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid #fecaca;border-radius:9px;background:#fff1f2;color:#b91c1c;cursor:' + (filaPendienteConfirmacion ? 'not-allowed' : 'pointer') + ';font-size:11px;font-weight:800;box-shadow:0 1px 2px rgba(185,28,28,.10);opacity:' + (filaPendienteConfirmacion ? '.55' : '1') + ';">🗑️ Eliminar fila</button>' : '<span style="color:#94a3b8;font-size:11px;">—</span>') + '</td>' +
           '</tr>';
       }).join('');
       body.innerHTML = html;
@@ -6560,7 +6560,7 @@
         hoja: String(button && button.dataset && button.dataset.opaTable || '').trim(),
         rowId: String(button && button.dataset && button.dataset.opaRowId || '').trim()
       };
-      if (!selector.numeroOPA || !selector.proyecto || !selector.marca || !selector.hoja || !selector.rowId) return;
+      if (!selector.numeroOPA || !selector.proyecto || !selector.marca || !selector.hoja) { alert('No se puede identificar esta fila. Verifica que tenga OPA, proyecto y marca.'); return; }
       const confirmado = window.confirm('¿Seguro que deseas eliminar definitivamente solo esta fila?\n\nOPA: ' + selector.numeroOPA + '\nProyecto: ' + selector.proyecto + '\nMarca: ' + selector.marca + '\n\nLas demás filas con el mismo número de OPA no se eliminarán. Esta acción no se puede deshacer.');
       if (!confirmado) return;
       if (typeof google === 'undefined' || !google.script || !google.script.run) {
@@ -6577,9 +6577,9 @@
           }
           const claveOPA = numeroOPA.toLocaleLowerCase();
           datos = (Array.isArray(datos) ? datos : []).filter(function(row) {
-            return !(String(row && row.H || '').trim() === selector.hoja && String(row && row._id || '').trim() === selector.rowId);
+            return !(String(row && row.H || '').trim() === selector.hoja && (String(row && row._id || '').trim() === String(result.rowId || selector.rowId || '').trim() || (String(row && row.O || '').trim().toLocaleLowerCase() === selector.numeroOPA.toLocaleLowerCase() && String(row && row.P || '').trim().toLocaleLowerCase() === selector.proyecto.toLocaleLowerCase() && String(row && row.M || '').trim().toLocaleLowerCase() === selector.marca.toLocaleLowerCase())));
           });
-          try { _opaResultadosActuales = (Array.isArray(_opaResultadosActuales) ? _opaResultadosActuales : []).filter(function(row) { return !(String(row && row.hoja || '').trim() === selector.hoja && String(row && row.rowId || '').trim() === selector.rowId); }); } catch(_) {}
+          try { _opaResultadosActuales = (Array.isArray(_opaResultadosActuales) ? _opaResultadosActuales : []).filter(function(row) { return !(String(row && row.hoja || '').trim() === selector.hoja && String(row && row.rowId || '').trim() === String(result.rowId || selector.rowId || '').trim()); }); } catch(_) {}
           paginaRegistrosBase = 1;
           _guardarCacheDashboard({ _ts:Date.now(), registros:datos });
           _invalidateMemo();
@@ -10960,8 +10960,8 @@
                 }
                 const msg = (r.mensaje || 'Usuario creado correctamente. Ya puedes iniciar sesión.');
                 try { [u,n,c,p1,p2,bootstrap,empresa].forEach(function(x){ try { if (x) x.value=''; } catch(_){} }); } catch(_) {}
-                _authSetStatus('✅ ' + String(msg) + ' Inicia sesión para continuar.', 'ok');
-                setTimeout(function(){ _authCambiarTab('login'); try { const ul = document.getElementById('auth-login-username'); if(ul) ul.value=username; ul && ul.focus(); } catch(_){} }, 900);
+                _authSetStatus('✅ ' + String(msg) + (r.aprobacionPendiente ? ' Podrás iniciar sesión cuando el administrador confirme el acceso.' : ' Ya puedes iniciar sesión.'), 'ok');
+                if (!r.aprobacionPendiente) setTimeout(function(){ _authCambiarTab('login'); try { const ul = document.getElementById('auth-login-username'); if(ul) ul.value=username; ul && ul.focus(); } catch(_){} }, 900);
               } catch(e) { _authSetStatus((e && e.message) || 'Error al procesar el registro.', 'error'); }
             })
             .withFailureHandler(function(err){
@@ -11586,6 +11586,8 @@
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Registro</th>' +
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Última actividad</th>' +
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Seguridad</th>' +
+                '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Acceso</th>' +
+                '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Acción</th>' +
                 '</tr></thead><tbody>';
               for (let i=0;i<list.length;i++) {
                 const u = list[i];
@@ -11599,6 +11601,8 @@
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;color:#64748b;">' + escapeHTML(String(u.fechaRegistro || '').slice(0, 19).replace('T', ' ')) + '</td>' +
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;color:#64748b;">' + escapeHTML(String(u.ultimoAcceso || '—').slice(0, 19).replace('T', ' ')) + '</td>' +
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;white-space:nowrap;"><button type="button" class="btn-secondary" style="margin:0;padding:5px 8px;font-size:10.5px;" data-username="' + escapeAttr(String(u.username || '')) + '" onclick="_adminRestablecerContrasena(this.dataset.username)">Restablecer contraseña</button></td>' +
+                  '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;"><span style="padding:3px 8px;border-radius:999px;background:' + (u.accesoAprobado === false ? '#fff7ed;color:#c2410c;' : '#f0fdf4;color:#15803d;') + 'font-weight:800;">' + (u.accesoAprobado === false ? 'Pendiente' : 'Aprobado') + '</span></td>' +
+                  '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;white-space:nowrap;">' + (u.accesoAprobado === false ? '<button type="button" style="padding:5px 9px;border-radius:999px;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;font-weight:800;cursor:pointer;" data-username="' + escapeAttr(String(u.username || '')) + '" onclick="_adminAprobarCuenta(this.dataset.username)">✓ Aprobar cuenta</button>' : '<span style="color:#94a3b8;">—</span>') + '</td>' +
                   '</tr>';
               }
               html += '</tbody></table>';
@@ -11608,6 +11612,21 @@
           .withFailureHandler(function(err){ if (wrap) wrap.innerHTML = '<div style="color:#b91c1c;font-weight:600;">❌ Error: ' + escapeHTML(String(err && err.message || err)) + '</div>'; })
           .adminListarUsuarios(_authSesionActual.token);
       } catch(err) { try { const w = document.getElementById('auth-perfil-admin-resultado'); if(w) w.innerHTML = '<div style="color:#b91c1c;font-weight:600;">❌ Error: ' + escapeHTML(String(err && err.message || err)) + '</div>'; } catch(_) {} }
+    }
+
+    function _adminAprobarCuenta(username) {
+      const target = String(username || '').trim();
+      const esAdmin = !!(_authSesionActual && _authSesionActual.logueado && _authSesionActual.token && (String(_authSesionActual.rol || '').toUpperCase() === 'ADMINISTRADOR' || _authSesionActual.permisos && _authSesionActual.permisos.panel_admin === true));
+      if (!esAdmin) { alert('Solo el administrador puede aprobar cuentas nuevas.'); return; }
+      if (!target) return;
+      if (!window.confirm('¿Confirmas que @' + target + ' puede acceder al aplicativo?')) return;
+      google.script.run.withSuccessHandler(function(result) {
+        if (!result || !result.ok) { alert('No se pudo aprobar la cuenta: ' + String(result && result.error || 'error desconocido')); return; }
+        alert(result.mensaje || ('Cuenta @' + target + ' aprobada.'));
+        _adminListarUsuarios();
+      }).withFailureHandler(function(error) {
+        alert('Error al aprobar la cuenta: ' + String(error && error.message || error || 'error desconocido'));
+      }).adminAprobarCuenta(_authSesionActual.token, target);
     }
 
     function _adminRestablecerContrasena(username) {
