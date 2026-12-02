@@ -1197,6 +1197,106 @@ export async function updateDashboardRow(env, tableName, rowId, values, context 
   return body;
 }
 
+async function publishDeletedDashboardRecords(env, deletedRows, deletedOPA = "", context = null) {
+  const cacheKey = dashboardDataCacheKey(env);
+  const cache = getSharedDashboardCache(env);
+  let snapshot = cache ? await readSharedDashboardSnapshot(cache, dashboardCacheRequest(env)) : null;
+  if (!snapshot && globalThis.__dashboardRowsCache?.key === cacheKey) {
+    const local = globalThis.__dashboardRowsCache;
+    snapshot = { records: local.records, duplicateRecords: local.duplicateRecords || local.records,
+      tableNames: local.tableNames || [], revision: local.revision || "", updatedAt: local.updatedAt || 0 };
+  }
+  if (!snapshot) snapshot = await readDurableDashboardSnapshot(env);
+  if (!snapshot || !Array.isArray(snapshot.records)) {
+    await invalidateDashboardSnapshot(env);
+    await requestDashboardRefresh(env, context);
+    return;
+  }
+
+  const deletedIds = new Set((deletedRows || []).map((item) => `${item.tableName}\u0000${item.rowId}`));
+  const opaKey = String(deletedOPA || "").trim().toLocaleLowerCase();
+  const sourceRows = snapshot.duplicateRecords || snapshot.records;
+  const duplicateRecords = sourceRows.filter((record) => {
+    if (deletedIds.has(`${record.H || ""}\u0000${record._id || ""}`)) return false;
+    return !opaKey || String(record.O || "").trim().toLocaleLowerCase() !== opaKey;
+  });
+  const now = Date.now();
+  const updated = {
+    records: deduplicateLatestOPA(duplicateRecords),
+    duplicateRecords,
+    tableNames: snapshot.tableNames || [],
+    revision: `${now}-${Math.random().toString(36).slice(2)}`,
+    updatedAt: now,
+  };
+  globalThis.__dashboardRowsCache = { key: cacheKey, ...updated, expiresAt: now + 60_000 };
+  if (cache) {
+    await cache.put(dashboardCacheRequest(env), new Response(JSON.stringify(updated), {
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
+    }));
+    await writeSharedDashboardMetadata(cache, env, updated);
+    await cache.put(dashboardCacheRequest(env, "revision"), new Response(JSON.stringify({ revision: updated.revision, updatedAt: now }), {
+      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
+    }));
+  }
+  await scheduleDurableDashboardSnapshot(context, env, updated);
+}
+
+export async function deleteDashboardOPA(env, records, numeroOPA, context = null) {
+  assertConfig(env);
+  const opa = String(numeroOPA || "").trim();
+  const matchingRows = (Array.isArray(records) ? records : []).filter((record) =>
+    String(record?.O || "").trim().toLocaleLowerCase() === opa.toLocaleLowerCase()
+  );
+  if (!opa || !matchingRows.length) throw new Error(`No se encontraron filas actuales para la OPA ${opa}.`);
+  if (matchingRows.some((record) => !String(record?.H || "").trim() || !String(record?._id || "").trim())) {
+    throw new Error("SeaTable no entregó el identificador de todas las filas; no se eliminó ninguna para evitar dejar la OPA incompleta.");
+  }
+  const exactRows = matchingRows;
+
+  const grouped = new Map();
+  for (const record of exactRows) {
+    const tableName = String(record.H).trim();
+    if (!grouped.has(tableName)) grouped.set(tableName, new Set());
+    grouped.get(tableName).add(String(record._id));
+  }
+  const tableNames = await discoverTableNames(env);
+  for (const tableName of grouped.keys()) {
+    if (!tableNames.includes(tableName)) throw new Error(`La hoja ${tableName} ya no pertenece a la base configurada.`);
+  }
+
+  const authBaseMatchesDashboard = !env.SEATABLE_AUTH_BASE_UUID || env.SEATABLE_AUTH_BASE_UUID === env.SEATABLE_BASE_UUID;
+  const writeApiToken = authBaseMatchesDashboard && env.SEATABLE_AUTH_API_TOKEN ? env.SEATABLE_AUTH_API_TOKEN : env.SEATABLE_API_TOKEN;
+  const token = await getBaseToken(env, writeApiToken);
+  const baseId = encodeURIComponent(env.SEATABLE_BASE_UUID);
+  const successfullyDeleted = [];
+  await setDashboardMutationPending(env, true);
+  try {
+    for (const [tableName, rowIds] of grouped) {
+      const response = await fetchWithTimeout(`${env.SEATABLE_SERVER_URL.replace(/\/$/, "")}/api-gateway/api/v2/dtables/${baseId}/rows/`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ table_name: tableName, row_ids: [...rowIds] }),
+      }, 15_000);
+      const body = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const detail = String(body.error_msg || body.error || body.detail || body.message || "").trim().slice(0, 240);
+        throw new Error(`SeaTable no pudo eliminar la OPA en ${tableName} (HTTP ${response.status}).${detail ? ` ${detail}` : ""}`);
+      }
+      for (const rowId of rowIds) successfullyDeleted.push({ tableName, rowId });
+    }
+    await publishDeletedDashboardRecords(env, successfullyDeleted, opa, context);
+    return { numeroOPA: opa, registrosEliminados: successfullyDeleted.length, hojas: [...grouped.keys()] };
+  } catch (error) {
+    if (successfullyDeleted.length) {
+      try { await publishDeletedDashboardRecords(env, successfullyDeleted, "", context); }
+      catch (publishError) { console.warn("No se pudo publicar la eliminación parcial de la OPA:", publishError?.message || publishError); }
+    }
+    throw error;
+  } finally {
+    await setDashboardMutationPending(env, false);
+  }
+}
+
 export async function createDashboardRow(env, tableName, values, context = null) {
   assertConfig(env);
   if (!tableName || !values || typeof values !== "object" || !Object.keys(values).length) {

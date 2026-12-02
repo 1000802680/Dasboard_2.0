@@ -1,4 +1,4 @@
-import { createDashboardRow, discoverTableNames, getDashboardColumnName, getDashboardColumnType, getDashboardFileDownloadLink, getDashboardRow, getDashboardSnapshotStatus, loadDashboardRecords, reconcileDashboardAfterOPASearch, refreshForNewTables, requestDashboardRefresh, searchDashboardRecordsByOPA, updateDashboardRow } from "../_lib/seatable.js";
+import { createDashboardRow, deleteDashboardOPA, discoverTableNames, getDashboardColumnName, getDashboardColumnType, getDashboardFileDownloadLink, getDashboardRow, getDashboardSnapshotStatus, loadDashboardRecords, reconcileDashboardAfterOPASearch, refreshForNewTables, requestDashboardRefresh, searchDashboardRecordsByOPA, updateDashboardRow } from "../_lib/seatable.js";
 import { getAuthenticatedUser, recordBusinessAudit } from "../_lib/auth.js";
 
 const ESTADOS = [
@@ -123,6 +123,30 @@ export async function onRequestPost(context) {
             }))),
           };
         }
+        break;
+      }
+      case "eliminarOPA": {
+        const [sessionToken, rawOPA] = args;
+        const user = await getAuthenticatedUser(sessionToken, env);
+        if (!user) return Response.json({ ok: false, error: "Inicia sesión como administrador para eliminar una OPA." }, { status: 401, headers: { "Cache-Control": "no-store" } });
+        if (String(user.rol || "").toUpperCase() !== "ADMINISTRADOR") {
+          return Response.json({ ok: false, error: "Solo un usuario con rol Administrador puede eliminar OPAs." }, { status: 403, headers: { "Cache-Control": "no-store" } });
+        }
+        const numeroOPA = String(rawOPA || "").trim();
+        if (numeroOPA.length < 2) return Response.json({ ok: false, error: "El número de OPA no es válido." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+        // Buscar de nuevo en SeaTable evita borrar usando una copia vieja y
+        // reúne todas las filas exactas de ese número en todas las hojas.
+        const filasActuales = await searchDashboardRecordsByOPA(env, numeroOPA);
+        if (!filasActuales.length) return Response.json({ ok: false, error: `No se encontró la OPA ${numeroOPA} en SeaTable.` }, { status: 404, headers: { "Cache-Control": "no-store" } });
+        const eliminado = await deleteDashboardOPA(env, filasActuales, numeroOPA, context);
+        try {
+          await scheduleBusinessAudit(context, env, {
+            username: user.username, role: user.rol, action: "ELIMINAR_OPA",
+            detail: { registrosEliminados: eliminado.registrosEliminados, hojas: eliminado.hojas, eliminacionPermanente: true },
+            opa: eliminado.numeroOPA, table: eliminado.hojas.join(", "), row: "",
+          });
+        } catch (auditError) { console.warn("La OPA fue eliminada, pero no se pudo guardar el evento de auditoría:", auditError?.message || auditError); }
+        value = { ok: true, ...eliminado, mensaje: `La OPA ${numeroOPA} y sus ${eliminado.registrosEliminados} registro(s) se eliminaron definitivamente.` };
         break;
       }
       case "getOPAImagesForRows": {
