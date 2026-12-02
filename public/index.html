@@ -1736,6 +1736,16 @@
       font: inherit; font-size: 11px; font-weight: 600; outline: none;
     }
     #registros-base-table .registro-col-filter:focus { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.12); }
+    #registros-base-table .registro-multi-trigger {
+      box-sizing:border-box;width:100%;min-width:92px;min-height:36px;padding:7px 24px 7px 9px;
+      border:1px solid #cbd9ee;border-radius:10px;background:linear-gradient(180deg,#fff,#fbfdff);
+      color:#0f172a;font-family:inherit;font-size:11px;font-weight:600;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;
+    }
+    #registros-base-table .registro-multi-trigger:hover,#registros-base-table .registro-multi-trigger[aria-expanded="true"] { border-color:#4f6fe8;box-shadow:0 0 0 3px rgba(79,70,229,.12); }
+    .registro-multi-menu {
+      position:fixed;z-index:10050;width:min(320px,calc(100vw - 20px));padding:10px;border:1px solid #d8e2f0;
+      border-radius:12px;background:#fff;box-shadow:0 14px 36px rgba(15,23,42,.2);
+    }
     #registros-base-table { border-collapse: separate !important; border-spacing: 0; }
     #registros-base-table thead th:first-child { position: sticky; left: 0; z-index: 7; }
     #registros-base-body .registro-base-row td:first-child { position: sticky; left: 0; z-index: 2; background: inherit; box-shadow: 1px 0 #e2e8f0; }
@@ -4548,13 +4558,13 @@
               <th>Número de OPA</th><th>Proyecto</th><th>Tipo de producto</th><th>Tipo de producto específico</th><th>Nombre de producto en OPA</th><th>Personaje</th><th>Fotos del producto</th><th>Estado plataforma</th><th>Fechas de etapas</th><th>Acción</th>
             </tr><tr class="registro-filtros">
               <th><input type="search" class="registro-col-filter" data-filter-column="O" aria-label="Buscar una OPA exacta" placeholder="Pegar OPA…" autocomplete="off" oninput="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"></th>
-              <th><select class="registro-col-filter" data-filter-column="P" aria-label="Filtrar proyecto" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los proyectos</option></select></th>
-              <th><select class="registro-col-filter" data-filter-column="T" aria-label="Filtrar tipo de producto" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los tipos</option></select></th>
-              <th><select class="registro-col-filter" data-filter-column="TE" aria-label="Filtrar tipo específico" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los tipos específicos</option></select></th>
-              <th><select class="registro-col-filter" data-filter-column="NP" aria-label="Filtrar nombre de producto en OPA" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los nombres de producto</option></select></th>
-              <th><select class="registro-col-filter" data-filter-column="PJ" aria-label="Filtrar personaje" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los personajes</option></select></th>
+              <th><button type="button" class="registro-multi-trigger" data-registro-multi="P" aria-label="Filtrar proyectos" aria-expanded="false" onclick="_registrosToggleFiltroMultiple('P',this,event)">Todos los proyectos ▾</button><select hidden multiple class="registro-col-filter" data-filter-column="P" aria-label="Proyectos seleccionados"><option value="">Todos los proyectos</option></select></th>
+              <th><button type="button" class="registro-multi-trigger" data-registro-multi="T" aria-label="Filtrar tipo de producto" aria-expanded="false" onclick="_registrosToggleFiltroMultiple('T',this,event)">Todos los tipos ▾</button><select hidden multiple class="registro-col-filter" data-filter-column="T" aria-label="Tipos seleccionados"><option value="">Todos los tipos</option></select></th>
+              <th><button type="button" class="registro-multi-trigger" data-registro-multi="TE" aria-label="Filtrar tipo específico" aria-expanded="false" onclick="_registrosToggleFiltroMultiple('TE',this,event)">Todos los tipos específicos ▾</button><select hidden multiple class="registro-col-filter" data-filter-column="TE" aria-label="Tipos específicos seleccionados"><option value="">Todos los tipos específicos</option></select></th>
+              <th><button type="button" class="registro-multi-trigger" data-registro-multi="NP" aria-label="Filtrar nombre de producto en OPA" aria-expanded="false" onclick="_registrosToggleFiltroMultiple('NP',this,event)">Todos los nombres de producto ▾</button><select hidden multiple class="registro-col-filter" data-filter-column="NP" aria-label="Nombres de producto seleccionados"><option value="">Todos los nombres de producto</option></select></th>
+              <th><button type="button" class="registro-multi-trigger" data-registro-multi="PJ" aria-label="Filtrar personaje" aria-expanded="false" onclick="_registrosToggleFiltroMultiple('PJ',this,event)">Todos los personajes ▾</button><select hidden multiple class="registro-col-filter" data-filter-column="PJ" aria-label="Personajes seleccionados"><option value="">Todos los personajes</option></select></th>
               <th><select class="registro-col-filter" data-filter-column="FOTOS" aria-label="Filtrar fotos" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todas las fotos</option><option value="Con fotos">Con fotos</option><option value="Sin fotos">Sin fotos</option></select></th>
-              <th><select class="registro-col-filter" data-filter-column="E" aria-label="Filtrar estado" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los estados</option></select></th>
+              <th><button type="button" class="registro-multi-trigger" data-registro-multi="E" aria-label="Filtrar estado" aria-expanded="false" onclick="_registrosToggleFiltroMultiple('E',this,event)">Todos los estados ▾</button><select hidden multiple class="registro-col-filter" data-filter-column="E" aria-label="Estados seleccionados"><option value="">Todos los estados</option></select></th>
               <th><input class="registro-col-filter" data-filter-column="FECHAS" aria-label="Filtrar fechas de etapas" placeholder="Filtrar fecha…" oninput="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"></th><th></th>
             </tr></thead>
             <tbody id="registros-base-body"><tr><td style="text-align:center;padding:24px;color:#64748b;">Cargando registros…</td></tr></tbody>
@@ -6415,6 +6425,7 @@
     function _registrosActualizarFiltrosDesplegables() {
       const origen = Array.isArray(datosFiltrados) ? datosFiltrados : [];
       if (_registrosFiltrosOrigen === origen && _registrosFiltrosValores) return;
+      _registrosCerrarFiltroMultiple();
       const valoresPorColumna = {
         P: { todos: 'Todos los proyectos' }, T: { todos: 'Todos los tipos' },
         TE: { todos: 'Todos los tipos específicos' }, NP: { todos: 'Todos los nombres de producto' },
@@ -6430,14 +6441,138 @@
       Object.keys(valoresPorColumna).forEach(function(columna) {
         const select = document.querySelector('#registros-base-table [data-filter-column="' + columna + '"]');
         if (!select) return;
-        const seleccionado = String(select.value || '');
+        const seleccionados = Array.from(select.selectedOptions || []).map(function(option) { return String(option.value || ''); }).filter(Boolean);
         const valores = valoresCalculados[columna];
         select.innerHTML = '<option value="">' + escapeHTML(valoresPorColumna[columna].todos) + '</option>' + valores.map(function(valor) {
           return '<option value="' + escapeAttr(valor) + '">' + escapeHTML(valor) + '</option>';
         }).join('');
-        if (valores.indexOf(seleccionado) >= 0) select.value = seleccionado;
+        Array.from(select.options).forEach(function(option) {
+          option.selected = option.value !== '' && seleccionados.includes(option.value);
+        });
+        _registrosActualizarResumenFiltroMultiple(columna, valoresPorColumna[columna].todos);
       });
     }
+
+    function _registrosActualizarResumenFiltroMultiple(columna, textoTodos) {
+      const select = document.querySelector('#registros-base-table [data-filter-column="' + columna + '"]');
+      const trigger = document.querySelector('#registros-base-table [data-registro-multi="' + columna + '"]');
+      if (!select || !trigger) return;
+      const valores = Array.from(select.selectedOptions || []).map(function(option) { return String(option.value || ''); }).filter(Boolean);
+      const titulo = valores.length === 0 ? textoTodos : valores.length === 1 ? valores[0] : valores.length + ' seleccionados';
+      trigger.textContent = titulo + ' ▾';
+      trigger.title = valores.length ? valores.join(', ') : textoTodos;
+    }
+
+    function _registrosRenderOpcionesFiltroMultiple(columna, menu, query) {
+      const select = document.querySelector('#registros-base-table [data-filter-column="' + columna + '"]');
+      const lista = menu && menu.querySelector('.global-multi-options');
+      if (!select || !lista) return;
+      lista.innerHTML = '';
+      const needle = _registrosTextoFiltro(query || '');
+      const opciones = Array.from(select.options).filter(function(option) {
+        return option.value !== '' && (!needle || _registrosTextoFiltro(option.textContent).includes(needle));
+      });
+      if (!opciones.length) {
+        const empty = document.createElement('div');
+        empty.className = 'global-multi-empty';
+        empty.textContent = needle ? 'No se encontraron opciones.' : 'No hay opciones disponibles.';
+        lista.appendChild(empty);
+        return;
+      }
+      opciones.forEach(function(option) {
+        const label = document.createElement('label');
+        label.className = 'global-multi-option';
+        const check = document.createElement('input');
+        check.type = 'checkbox';
+        check.checked = option.selected;
+        check.addEventListener('change', function() {
+          option.selected = check.checked;
+          _registrosActualizarResumenFiltroMultiple(columna, _registrosNombreTodos(columna));
+          filtrarColumnaRegistrosBase(select);
+        });
+        const text = document.createElement('span');
+        text.textContent = option.textContent;
+        label.appendChild(check);
+        label.appendChild(text);
+        lista.appendChild(label);
+      });
+    }
+
+    function _registrosNombreTodos(columna) {
+      const map = { P:'Todos los proyectos',T:'Todos los tipos',TE:'Todos los tipos específicos',NP:'Todos los nombres de producto',PJ:'Todos los personajes',E:'Todos los estados' };
+      return map[columna] || 'Todas las opciones';
+    }
+
+    function _registrosToggleFiltroMultiple(columna, trigger, event) {
+      if (event) event.stopPropagation();
+      if (window._registroFiltroMultipleMenu && window._registroFiltroMultipleTrigger === trigger) {
+        _registrosCerrarFiltroMultiple();
+        return;
+      }
+      _registrosCerrarFiltroMultiple();
+      const select = document.querySelector('#registros-base-table [data-filter-column="' + columna + '"]');
+      if (!select) return;
+      const menu = document.createElement('div');
+      menu.className = 'registro-multi-menu';
+      menu.addEventListener('click', function(ev) { ev.stopPropagation(); });
+      const actions = document.createElement('div');
+      actions.className = 'global-multi-menu-actions';
+      const selectAll = document.createElement('button');
+      selectAll.type = 'button'; selectAll.textContent = 'Seleccionar todos';
+      selectAll.addEventListener('click', function() {
+        Array.from(select.options).forEach(function(option) { option.selected = option.value !== ''; });
+        _registrosRenderOpcionesFiltroMultiple(columna, menu, search.value);
+        _registrosActualizarResumenFiltroMultiple(columna, _registrosNombreTodos(columna));
+        filtrarColumnaRegistrosBase(select);
+      });
+      const clear = document.createElement('button');
+      clear.type = 'button'; clear.textContent = 'Limpiar';
+      clear.addEventListener('click', function() {
+        Array.from(select.options).forEach(function(option) { option.selected = false; });
+        _registrosRenderOpcionesFiltroMultiple(columna, menu, search.value);
+        _registrosActualizarResumenFiltroMultiple(columna, _registrosNombreTodos(columna));
+        filtrarColumnaRegistrosBase(select);
+      });
+      actions.appendChild(selectAll); actions.appendChild(clear);
+      const search = document.createElement('input');
+      search.type = 'search'; search.className = 'global-multi-search';
+      search.placeholder = 'Buscar opción…'; search.setAttribute('aria-label', 'Buscar opción');
+      search.addEventListener('input', function() { _registrosRenderOpcionesFiltroMultiple(columna, menu, search.value); });
+      const list = document.createElement('div'); list.className = 'global-multi-options';
+      menu.appendChild(actions); menu.appendChild(search); menu.appendChild(list);
+      document.body.appendChild(menu);
+      const rect = trigger.getBoundingClientRect();
+      const width = Math.max(Math.min(320, window.innerWidth - 20), Math.min(rect.width, window.innerWidth - 20));
+      const left = Math.max(10, Math.min(rect.left, window.innerWidth - width - 10));
+      const maxHeight = Math.min(370, window.innerHeight - 24);
+      const measuredHeight = Math.min(maxHeight, Math.max(180, Math.min(330, select.options.length * 34 + 94)));
+      const top = rect.bottom + measuredHeight <= window.innerHeight - 10 ? rect.bottom + 6 : Math.max(10, rect.top - measuredHeight - 6);
+      menu.style.left = left + 'px'; menu.style.top = top + 'px'; menu.style.width = width + 'px';
+      list.style.maxHeight = Math.max(90, Math.min(260, measuredHeight - 100)) + 'px';
+      window._registroFiltroMultipleMenu = menu;
+      window._registroFiltroMultipleTrigger = trigger;
+      window._registroFiltroMultipleColumna = columna;
+      trigger.setAttribute('aria-expanded', 'true');
+      _registrosRenderOpcionesFiltroMultiple(columna, menu, '');
+      search.focus();
+    }
+
+    function _registrosCerrarFiltroMultiple() {
+      const menu = window._registroFiltroMultipleMenu;
+      const trigger = window._registroFiltroMultipleTrigger;
+      if (menu && menu.parentNode) menu.parentNode.removeChild(menu);
+      if (trigger) trigger.setAttribute('aria-expanded', 'false');
+      window._registroFiltroMultipleMenu = null;
+      window._registroFiltroMultipleTrigger = null;
+      window._registroFiltroMultipleColumna = null;
+    }
+
+    document.addEventListener('click', function(event) {
+      const menu = window._registroFiltroMultipleMenu;
+      const trigger = window._registroFiltroMultipleTrigger;
+      if (menu && !menu.contains(event.target) && trigger !== event.target && !(trigger && trigger.contains(event.target))) _registrosCerrarFiltroMultiple();
+    });
+    document.addEventListener('keydown', function(event) { if (event.key === 'Escape') _registrosCerrarFiltroMultiple(); });
 
     function filtrarColumnaRegistrosBase(input) {
       if (input && input.dataset && input.dataset.filterColumn) {
@@ -6447,7 +6582,14 @@
     }
 
     function limpiarFiltrosColumnasRegistrosBase() {
-      document.querySelectorAll('#registros-base-table .registro-col-filter').forEach(function(input) { input.value = ''; });
+      document.querySelectorAll('#registros-base-table .registro-col-filter').forEach(function(input) {
+        if (input.multiple) Array.from(input.options).forEach(function(option) { option.selected = false; });
+        else input.value = '';
+      });
+      document.querySelectorAll('#registros-base-table [data-registro-multi]').forEach(function(trigger) {
+        _registrosActualizarResumenFiltroMultiple(trigger.dataset.registroMulti, _registrosNombreTodos(trigger.dataset.registroMulti));
+      });
+      _registrosCerrarFiltroMultiple();
       paginaRegistrosBase = 1;
       _registrosProgramarRender();
     }
@@ -6500,15 +6642,20 @@
       // Registros de base solo muestra filas que tienen número de OPA.
       // La carga general también contiene filas vacías de algunas hojas.
       const filtrosColumna = Array.from(document.querySelectorAll('#registros-base-table .registro-col-filter')).map(function(input) {
-        return { columna: input.dataset.filterColumn, valor: input.value, exacto: input.dataset.filterColumn === 'O' || input.tagName === 'SELECT' };
-      }).filter(function(item) { return String(item.valor || '').trim() !== ''; });
+        const valor = input.multiple
+          ? Array.from(input.selectedOptions || []).map(function(option) { return String(option.value || ''); }).filter(Boolean)
+          : input.value;
+        return { columna: input.dataset.filterColumn, valor: valor, exacto: input.dataset.filterColumn === 'O' || input.tagName === 'SELECT' };
+      }).filter(function(item) { return Array.isArray(item.valor) ? item.valor.length > 0 : String(item.valor || '').trim() !== ''; });
       const origen = Array.isArray(datosFiltrados) ? datosFiltrados : [];
       const claveFiltros = JSON.stringify(filtrosColumna);
       let rows = _registrosFilasOrigen === origen && _registrosFilasClave === claveFiltros ? _registrosFilasCache : null;
       if (!rows) {
         rows = origen.filter(function(row) {
           return String(row && row.O || '').trim() !== '' && filtrosColumna.every(function(item) {
-            return _registrosCoincideFiltroColumna(row, item.columna, item.valor, item.exacto);
+            return Array.isArray(item.valor)
+              ? item.valor.some(function(valor) { return _registrosCoincideFiltroColumna(row, item.columna, valor, item.exacto); })
+              : _registrosCoincideFiltroColumna(row, item.columna, item.valor, item.exacto);
           });
         });
         rows.sort(function(a, b) {
