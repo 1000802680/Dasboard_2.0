@@ -9,7 +9,7 @@
       if (property === "then") return undefined;
       const authFunctions = new Set([
         "authSetupStatus", "registerUser", "loginUser", "getCurrentUser", "logoutUser", "adminRestablecerContrasena",
-        "adminListarPermisos", "adminGuardarPermisos", "adminListarUsuarios",
+        "adminListarPermisos", "adminGuardarPermisos", "adminListarUsuarios", "adminEliminarCuenta", "heartbeatPresence",
         "adminListarHistorial", "adminObtenerHistorialYEstadisticas",
         "obtenerMisActividades", "adminGuardarActividadesUsuario",
       ]);

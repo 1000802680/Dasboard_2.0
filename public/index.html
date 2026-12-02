@@ -10652,6 +10652,45 @@
 
     var _authSesionActual = null;
     var SESSION_STORAGE_TOKEN_KEY = 'dashopa_auth_token_v2';
+    var _authPresenceTimer = null;
+    var _authPresenceLastSentAt = 0;
+    var _authPresenceInFlight = false;
+
+    function _authPresenciaEnviar() {
+      try {
+        if (!_authSesionActual || !_authSesionActual.token || !google || !google.script || !google.script.run || document.hidden || _authPresenceInFlight) return;
+        _authPresenceInFlight = true;
+        _authPresenceLastSentAt = Date.now();
+        google.script.run.withSuccessHandler(function(result) {
+          _authPresenceInFlight = false;
+          if (result && result.ok && _authSesionActual && result.ultimoAcceso) _authSesionActual.ultimoAcceso = result.ultimoAcceso;
+        }).withFailureHandler(function() { _authPresenceInFlight = false; }).heartbeatPresence(_authSesionActual.token);
+      } catch(_) { _authPresenceInFlight = false; }
+    }
+
+    function _authPresenciaIniciar(enviarAhora) {
+      try {
+        if (_authPresenceTimer) clearInterval(_authPresenceTimer);
+        _authPresenceTimer = null;
+        _authPresenceLastSentAt = enviarAhora ? 0 : Date.now();
+        if (enviarAhora) _authPresenciaEnviar();
+        _authPresenceTimer = setInterval(function() {
+          if (Date.now() - _authPresenceLastSentAt >= 60_000) _authPresenciaEnviar();
+        }, 15_000);
+        if (!window.__authPresenceVisibilityBound) {
+          window.__authPresenceVisibilityBound = true;
+          document.addEventListener('visibilitychange', function() {
+            if (!document.hidden && Date.now() - _authPresenceLastSentAt >= 60_000) _authPresenciaEnviar();
+          });
+        }
+      } catch(_) {}
+    }
+
+    function _authPresenciaDetener() {
+      try { if (_authPresenceTimer) clearInterval(_authPresenceTimer); } catch(_) {}
+      _authPresenceTimer = null;
+      _authPresenceInFlight = false;
+    }
 
     function _authAbrirModal() {
       try {
@@ -10843,6 +10882,7 @@
                 const token = String(r.token || '');
                 _authGuardarTokenSesion(token);
                 _authSesionActual = { logueado: true, username: r.username, rol: r.rol, nombreCompleto: r.nombreCompleto, token: token, permisos: (r.permisos && typeof r.permisos === 'object') ? r.permisos : null };
+                _authPresenciaIniciar(false);
                 _authActualizarHeader();
                 _authPintarPerfil();
                 try { _aplicarPermisosUI(); } catch(_) {}
@@ -11070,6 +11110,29 @@
 
     var _adminTabActual = 'users';
     var _adminPermisosCache = {};
+    var _adminPermisosPendientes = {};
+    var _adminPresenceRefreshTimer = null;
+
+    function _adminEnLineaHTML(user) {
+      const online = !!(user && user.enLinea);
+      const color = online ? '#15803d' : '#dc2626';
+      const bg = online ? '#f0fdf4' : '#fef2f2';
+      const label = online ? 'En línea' : 'Desconectado';
+      return '<span title="' + label + ' · actividad en los últimos 2,5 minutos" style="display:inline-flex;align-items:center;gap:6px;padding:3px 8px;border-radius:999px;background:' + bg + ';color:' + color + ';font-size:10px;font-weight:800;white-space:nowrap;"><span style="width:8px;height:8px;border-radius:50%;background:' + color + ';box-shadow:0 0 0 2px ' + color + '22;"></span>' + label + '</span>';
+    }
+
+    function _adminIniciarRefrescoPresencia() {
+      try { if (_adminPresenceRefreshTimer) clearInterval(_adminPresenceRefreshTimer); } catch(_) {}
+      _adminPresenceRefreshTimer = setInterval(function() {
+        try {
+          const adminModal = document.getElementById('auth-modal');
+          const esAdmin = !!(_authSesionActual && _authSesionActual.logueado && (String(_authSesionActual.rol || '').toUpperCase() === 'ADMINISTRADOR' || _authSesionActual.permisos && _authSesionActual.permisos.panel_admin === true));
+          if (!esAdmin || document.hidden || !adminModal || getComputedStyle(adminModal).display === 'none') return;
+          if (_adminTabActual === 'users') _adminListarUsuarios();
+          else if (_adminTabActual === 'perm' && !Object.keys(_adminPermisosPendientes).some(function(key) { return _adminPermisosPendientes[key]; })) _adminListarPermisos();
+        } catch(_) {}
+      }, 30_000);
+    }
 
     function _authPintarPerfil() {
       try {
@@ -11114,6 +11177,8 @@
         if (_adminTabActual === 'users') _adminListarUsuarios();
         else if (_adminTabActual === 'hist') _adminListarHistorial();
         else if (_adminTabActual === 'perm') _adminListarPermisos();
+        if (_adminTabActual === 'users' || _adminTabActual === 'perm') _adminIniciarRefrescoPresencia();
+        else if (_adminPresenceRefreshTimer) { clearInterval(_adminPresenceRefreshTimer); _adminPresenceRefreshTimer = null; }
       } catch(_) {}
     }
 
@@ -11153,7 +11218,7 @@
               for (let j=0;j<_PERMISOS_META.length;j++) {
                 html += '<th style="padding:8px 6px;border-bottom:1px solid #cbd5e1;font-size:10.5px;text-align:center;" title="' + escapeAttr(_PERMISOS_META[j].desc) + '">' + _PERMISOS_META[j].label + '</th>';
               }
-              html += '<th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;font-size:11px;text-align:center;">Acción</th>';
+              html += '<th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;font-size:11px;text-align:center;">Acciones</th>';
               html += '</tr></thead><tbody>';
               for (let i=0;i<list.length;i++) {
                 const u = list[i];
@@ -11166,6 +11231,7 @@
                 html += '<div style="font-weight:800;color:#0f172a;font-size:11.5px;">' + escapeHTML(String(u.nombreCompleto || u.username)) + '</div>';
                 html += '<div style="font-size:10px;color:#475569;margin-top:1px;">@' + escapeHTML(String(u.username || '')) + '</div>';
                 html += '<div style="margin-top:2px;"><span style="padding:1px 6px;border-radius:9999px;background:' + (esAdmin ? '#fef3c7;color:#92400e;' : '#e0f2fe;color:#075985;') + ';font-weight:800;font-size:10px;">' + escapeHTML(rol) + '</span></div>';
+                html += '<div style="margin-top:5px;">' + _adminEnLineaHTML(u) + '</div>';
                 html += '</td>';
                 for (let j=0;j<_PERMISOS_META.length;j++) {
                   const pm = _PERMISOS_META[j];
@@ -11180,6 +11246,8 @@
                 }
                 html += '<td style="padding:8px 10px;border-bottom:1px solid #f1f5f9;text-align:center;">';
                 html += '<button type="button" onclick="_permGuardar(\'' + escapeAttr(usrKey) + '\')" style="padding:5px 10px;border-radius:9999px;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;border:1px solid #1e40af;font-weight:800;font-size:10.5px;cursor:pointer;">💾 Guardar</button>';
+                const esMiCuenta = String(_authSesionActual && _authSesionActual.username || '').trim().toLocaleLowerCase() === usrKey.trim().toLocaleLowerCase();
+                html += esMiCuenta ? '<div style="margin-top:5px;font-size:10px;color:#64748b;">Tu cuenta</div>' : '<button type="button" data-username="' + escapeAttr(usrKey) + '" onclick="_adminEliminarCuenta(this.dataset.username)" style="display:block;margin:5px auto 0;padding:5px 9px;border-radius:999px;background:#fff1f2;color:#b91c1c;border:1px solid #fecaca;font-weight:800;font-size:10.5px;cursor:pointer;">🗑️ Eliminar cuenta</button>';
                 html += '</td>';
                 html += '</tr>';
               }
@@ -11198,6 +11266,7 @@
       try {
         if (!_adminPermisosCache[usrKey]) _adminPermisosCache[usrKey] = {};
         _adminPermisosCache[usrKey][permKey] = !!valor;
+        _adminPermisosPendientes[usrKey] = true;
       } catch(_) {}
     }
     function _permGuardar(usrKey) {
@@ -11208,12 +11277,14 @@
           .withSuccessHandler(function(r){
             try {
               if (!r || !r.ok) { alert('❌ Error guardando permisos: ' + String(r && r.error || 'Error desconocido')); return; }
+              delete _adminPermisosPendientes[usrKey];
               alert('✅ Permisos guardados correctamente para @' + String(r.username || usrKey));
               // Actualizar usuario actual si se modificó a si mismo
               if (_authSesionActual && String(_authSesionActual.username) === String(r.username || '')) {
                 _authSesionActual.permisos = r.permisos || permisosObj;
                 _aplicarPermisosUI();
               }
+              _adminListarPermisos();
             } catch(e) { alert('Error: ' + String(e && e.message || e)); }
           })
           .withFailureHandler(function(err){
@@ -11221,6 +11292,27 @@
           })
           .adminGuardarPermisos(_authSesionActual.token, usrKey, permisosObj);
       } catch(e) { try { alert('Error: ' + String(e && e.message || e)); } catch(_) {} }
+    }
+
+    function _adminEliminarCuenta(username) {
+      const target = String(username || '').trim();
+      const esAdmin = !!(_authSesionActual && _authSesionActual.logueado && _authSesionActual.token && (String(_authSesionActual.rol || '').toUpperCase() === 'ADMINISTRADOR' || _authSesionActual.permisos && _authSesionActual.permisos.panel_admin === true));
+      if (!esAdmin) { alert('Esta acción solo está disponible en el Panel de Administrador.'); return; }
+      if (!target || target.toLocaleLowerCase() === String(_authSesionActual.username || '').trim().toLocaleLowerCase()) {
+        alert('No puedes eliminar tu propia cuenta de administrador.');
+        return;
+      }
+      if (!window.confirm('¿Seguro que deseas eliminar la cuenta @' + target + '? La persona perderá acceso al aplicativo. Sus registros de OPAs no se borrarán. Esta acción no se puede deshacer.')) return;
+      google.script.run.withSuccessHandler(function(result) {
+        if (!result || !result.ok) { alert('No se pudo eliminar la cuenta: ' + String(result && result.error || 'error desconocido')); return; }
+        delete _adminPermisosCache[target];
+        delete _adminPermisosPendientes[target];
+        alert(result.mensaje || ('Cuenta @' + target + ' eliminada.'));
+        if (_adminTabActual === 'perm') _adminListarPermisos();
+        else _adminListarUsuarios();
+      }).withFailureHandler(function(error) {
+        alert('Error al eliminar la cuenta: ' + String(error && error.message || error || 'error desconocido'));
+      }).adminEliminarCuenta(_authSesionActual.token, target);
     }
 
     function _abrirLoginModalDesdeBloqueo() {
@@ -11359,6 +11451,7 @@
             .withSuccessHandler(function(){
               try {
                 _authSesionActual = null;
+                _authPresenciaDetener();
                 _authBorrarTokenSesion();
                 _authActualizarHeader();
                 try { _aplicarPermisosUI(); } catch(_) {}
@@ -11369,6 +11462,7 @@
             .withFailureHandler(function(){
               try {
                 _authSesionActual = null;
+                _authPresenciaDetener();
                 _authBorrarTokenSesion();
                 _authActualizarHeader();
                 try { _aplicarPermisosUI(); } catch(_) {}
@@ -11379,6 +11473,7 @@
             .logoutUser(tk || null);
         } catch(_) {
           _authSesionActual = null;
+          _authPresenciaDetener();
           _authBorrarTokenSesion();
           _authActualizarHeader();
           try { _aplicarPermisosUI(); } catch(_) {}
@@ -11393,6 +11488,7 @@
         const token = _authLeerTokenSesion();
         if (!token) {
           _authSesionActual = null;
+          _authPresenciaDetener();
           _authActualizarHeader();
           try { _aplicarPermisosUI(); } catch(_) {}
           return;
@@ -11408,9 +11504,11 @@
                 token: token,
                 permisos: (r.permisos && typeof r.permisos === 'object') ? r.permisos : null
               };
+              _authPresenciaIniciar(true);
             } else {
               _authBorrarTokenSesion();
               _authSesionActual = null;
+              _authPresenciaDetener();
             }
             _authActualizarHeader();
             try { _aplicarPermisosUI(); } catch(_) {}
@@ -11418,6 +11516,7 @@
           .withFailureHandler(function() {
             // Conserva el token si el servidor no responde; se validará de nuevo al recargar.
             _authSesionActual = null;
+            _authPresenciaDetener();
             _authActualizarHeader();
             try { _aplicarPermisosUI(); } catch(_) {}
           })
@@ -11449,8 +11548,9 @@
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Nombre</th>' +
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Empresa</th>' +
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Rol</th>' +
+                '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Estado</th>' +
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Registro</th>' +
-                '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Último acceso</th>' +
+                '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Última actividad</th>' +
                 '<th style="padding:6px 8px;border-bottom:1px solid #e2e8f0;">Seguridad</th>' +
                 '</tr></thead><tbody>';
               for (let i=0;i<list.length;i++) {
@@ -11461,6 +11561,7 @@
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;color:#334155;">' + escapeHTML(String(u.nombreCompleto || '')) + '</td>' +
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;color:#334155;">' + escapeHTML(String(u.empresa || '—')) + '</td>' +
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;"><span style="padding:2px 7px;border-radius:9999px;background:' + (esAdmin ? '#fef3c7' : '#e0f2fe') + ';color:' + (esAdmin ? '#92400e' : '#075985') + ';font-weight:800;">' + escapeHTML(String(u.rol || 'USUARIO')) + '</span></td>' +
+                  '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;">' + _adminEnLineaHTML(u) + '</td>' +
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;color:#64748b;">' + escapeHTML(String(u.fechaRegistro || '').slice(0, 19).replace('T', ' ')) + '</td>' +
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;color:#64748b;">' + escapeHTML(String(u.ultimoAcceso || '—').slice(0, 19).replace('T', ' ')) + '</td>' +
                   '<td style="padding:6px 8px;border-bottom:1px solid #f1f5f9;white-space:nowrap;"><button type="button" class="btn-secondary" style="margin:0;padding:5px 8px;font-size:10.5px;" data-username="' + escapeAttr(String(u.username || '')) + '" onclick="_adminRestablecerContrasena(this.dataset.username)">Restablecer contraseña</button></td>' +
@@ -11928,7 +12029,7 @@
         }
 
         function nombreAccion(tipo) {
-          const labels = { CAMBIO_ESTADO:'Cambio de estado', EDITAR_CAMPO:'Edición de campo', CREAR_REGISTRO_OPA:'Creación de OPA', ADJUNTAR_IMAGENES:'Adjuntar fotos del producto', ADJUNTAR_FOTOS_GUIA_ENVIO:'Adjuntar fotos de guía', LOGIN_OK:'Inicio de sesión', LOGIN_FALLIDO:'Inicio fallido', CAMBIO_PERMISOS:'Cambio de permisos', RESTABLECER_CONTRASENA:'Restablecer contraseña', ASIGNAR_ACTIVIDADES:'Asignación de actividades', REGISTRO_USUARIO:'Registro de usuario', ELIMINAR_REGISTRO_OPA:'Eliminación de OPA', ELIMINAR_OPA:'Eliminación de OPA' };
+          const labels = { CAMBIO_ESTADO:'Cambio de estado', EDITAR_CAMPO:'Edición de campo', CREAR_REGISTRO_OPA:'Creación de OPA', ADJUNTAR_IMAGENES:'Adjuntar fotos del producto', ADJUNTAR_FOTOS_GUIA_ENVIO:'Adjuntar fotos de guía', LOGIN_OK:'Inicio de sesión', LOGIN_FALLIDO:'Inicio fallido', CAMBIO_PERMISOS:'Cambio de permisos', RESTABLECER_CONTRASENA:'Restablecer contraseña', ASIGNAR_ACTIVIDADES:'Asignación de actividades', REGISTRO_USUARIO:'Registro de usuario', ELIMINAR_REGISTRO_OPA:'Eliminación de OPA', ELIMINAR_OPA:'Eliminación de OPA', ELIMINAR_CUENTA:'Eliminación de cuenta' };
           const key = String(tipo || '').toUpperCase();
           return labels[key] || key.toLowerCase().replace(/_/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase();});
         }

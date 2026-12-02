@@ -77,7 +77,7 @@ async function getAuthBaseToken(env) {
   return body.access_token;
 }
 
-async function requestTable(env, table, { method = "GET", start = 0, rows, updates } = {}) {
+async function requestTable(env, table, { method = "GET", start = 0, rows, updates, rowIds } = {}) {
   const cfg = authConfig(env);
   const token = await getAuthBaseToken(env);
   const url = new URL(`${cfg.server}/api-gateway/api/v2/dtables/${cfg.base}/rows/`);
@@ -93,7 +93,7 @@ async function requestTable(env, table, { method = "GET", start = 0, rows, updat
     response = await fetchWithTimeout(url, {
       method,
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...(method === "GET" ? {} : { "Content-Type": "application/json" }) },
-      ...(method === "GET" ? {} : { body: JSON.stringify(method === "POST" ? { table_name: table, rows } : { table_name: table, updates }) }),
+      ...(method === "GET" ? {} : { body: JSON.stringify(method === "POST" ? { table_name: table, rows } : method === "DELETE" ? { table_name: table, row_ids: rowIds } : { table_name: table, updates }) }),
     });
     // Reintento corto solo para lecturas: repetir escrituras tras un 429 puede
     // duplicar registros y empeorar el límite de solicitudes.
@@ -128,7 +128,7 @@ async function requestTable(env, table, { method = "GET", start = 0, rows, updat
   // invalidamos la caché por esa escritura, cada login vacía la copia que
   // acaba de leer y los siguientes usuarios vuelven a consultar SeaTable.
   // Solo invalidamos cuando cambia información que afecta autenticación.
-  if (table === USERS_TABLE && changesAuthenticationData(method, updates)) {
+  if (table === USERS_TABLE && (method === "DELETE" || changesAuthenticationData(method, updates))) {
     invalidateAuthUsersRowsCache(env);
   }
   return body;
@@ -318,10 +318,14 @@ export async function recordBusinessAudit(env, { username, role, action, detail 
 }
 
 function publicUser(user) {
+  const lastActivity = Date.parse(String(user.ultimoAcceso || "")) || 0;
+  const elapsed = Date.now() - lastActivity;
+  const enLinea = lastActivity > 0 && elapsed >= 0 && elapsed <= 150_000;
   return {
     id: user.id, username: user.username, nombreCompleto: user.nombreCompleto,
     rol: user.rol, correo: user.correo, fechaRegistro: user.fechaRegistro,
     ultimoAcceso: user.ultimoAcceso, permisos: user.permisos,
+    enLinea,
     empresa: user.permisos.empresa || "",
   };
 }
@@ -400,6 +404,17 @@ export async function handleAuthRequest(functionName, args, env) {
     }
     case "logoutUser":
       return { ok: true };
+    case "heartbeatPresence": {
+      const user = await authenticatedUser(args[0], env);
+      if (!user) return { ok: false, error: "La sesión expiró. Inicia sesión de nuevo." };
+      const updatedAt = new Date().toISOString();
+      await requestTable(env, USERS_TABLE, { method: "PUT", updates: [{ row_id: user.rowId, row: { ULTIMO_ACCESO_ISO: updatedAt } }] });
+      user.ultimoAcceso = updatedAt;
+      const cacheKey = `${env.SEATABLE_AUTH_BASE_UUID || env.SEATABLE_BASE_UUID || ""}|${user.id}`;
+      const cached = globalThis.__dashboardAuthUserCache?.get(cacheKey);
+      if (cached?.user) cached.user.ultimoAcceso = updatedAt;
+      return { ok: true, username: user.username, ultimoAcceso: updatedAt };
+    }
     case "adminListarUsuarios":
     case "adminListarPermisos": {
       const admin = await requireAdmin(args[0], env);
@@ -426,6 +441,24 @@ export async function handleAuthRequest(functionName, args, env) {
       await requestTable(env, USERS_TABLE, { method: "PUT", updates: [{ row_id: row._id, row: { PERMISOS_JSON: JSON.stringify(permissions) } }] });
       await addAudit(env, { username: admin.username, role: admin.rol, action: "CAMBIO_PERMISOS", detail: { usuario_objetivo: row.USERNAME, permisos: permissions } });
       return { ok: true, username: row.USERNAME, permisos: permissions };
+    }
+    case "adminEliminarCuenta": {
+      const admin = await requireAdmin(args[0], env);
+      if (admin.error) return { ok: false, error: admin.error };
+      const target = String(args[1] || "").trim().toLocaleLowerCase();
+      const users = await authUsersRows(env);
+      const row = users.find((item) => String(item.USERNAME || "").trim().toLocaleLowerCase() === target);
+      if (!row) return { ok: false, error: "La cuenta ya no existe." };
+      if (target === String(admin.username || "").trim().toLocaleLowerCase()) return { ok: false, error: "No puedes eliminar tu propia cuenta de administrador." };
+      const adminRows = users.filter((item) => String(item.ROL || "").toUpperCase() === "ADMINISTRADOR");
+      if (String(row.ROL || "").toUpperCase() === "ADMINISTRADOR" && adminRows.length <= 1) {
+        return { ok: false, error: "No se puede eliminar la única cuenta de administrador." };
+      }
+      if (!row._id) return { ok: false, error: "SeaTable no devolvió el identificador de la cuenta." };
+      await requestTable(env, USERS_TABLE, { method: "DELETE", rowIds: [String(row._id)] });
+      invalidateAuthUsersRowsCache(env);
+      await addAudit(env, { username: admin.username, role: admin.rol, action: "ELIMINAR_CUENTA", detail: { usuario_objetivo: row.USERNAME, rol_eliminado: row.ROL } });
+      return { ok: true, username: String(row.USERNAME), mensaje: `La cuenta @${row.USERNAME} fue eliminada.` };
     }
     case "adminRestablecerContrasena": {
       const admin = await requireAdmin(args[0], env);
