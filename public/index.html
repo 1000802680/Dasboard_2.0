@@ -3741,7 +3741,7 @@
         <div class="summary-status-card process">
           <div class="summary-status-title">En proceso</div>
           <div class="summary-status-value" id="totalEnProceso">0</div>
-          <div class="summary-status-sub">OPAs en etapas intermedias</div>
+          <div class="summary-status-sub">OPAs activas aún no aprobadas o cerradas</div>
         </div>
 
         <div class="summary-status-card green">
@@ -6829,9 +6829,12 @@
         // cuando aún no tiene un estado reconocido. Así las tarjetas usan la
         // misma base que la matriz y el recuento por proyecto.
         totalConceptos++;
-        if (idx >= 1 && idx <= 6) totalEnProceso++;
         if (idx === 7) totalFinalizados++;
       }
+
+      // Las dos tarjetas dividen todas las OPAs activas: las que siguen en
+      // proceso (incluidas las iniciales/sin estado reconocido) y las finales.
+      totalEnProceso = Math.max(0, totalConceptos - totalFinalizados);
 
       const proyectosAgrupado = getAgrupadoCache('P');
       let totalProyectos = 0;
