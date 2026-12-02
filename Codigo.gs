@@ -183,7 +183,12 @@ function _calcularEtagHoja() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const hojas = ss.getSheets();
   let filasTotal = 0;
-  let cadenaHash = ss.getId() + '|' + hojas.length + '|';
+  // La huella por bordes no detecta cambios en filas intermedias. Añadir una
+  // revisión que se modifica al editar desde el aplicativo o la hoja hace que
+  // todos los navegadores detecten esos cambios sin escanear todas las filas.
+  let revision = '';
+  try { revision = PropertiesService.getScriptProperties().getProperty(CACHE_KEY_ETAG + '_REV') || ''; } catch(_) {}
+  let cadenaHash = ss.getId() + '|' + hojas.length + '|' + revision + '|';
   for (let i = 0; i < hojas.length; i++) {
     const h = hojas[i];
     const lr = h.getLastRow();
@@ -543,7 +548,9 @@ function obtenerDatosDashboard() {
       for (var i = 0; i < datos.length; i++) {
         var fila = datos[i];
         if (!fila) continue;
-        var reg = { H: nombreHoja };
+        // Identidad estable de la fila dentro de la hoja: varias filas pueden
+        // compartir OPA (por ejemplo, cuando existen sub-OPAs).
+        var reg = { H: nombreHoja, _row: i + 2 };
         var tieneDatos = false;
         var yaTiene = {};
 
@@ -772,10 +779,22 @@ function _limpiarCacheCorta() {
   try {
     const c = CacheService.getScriptCache();
     c.remove(CACHE_KEY);
+    c.remove(CACHE_KEY_ANALISIS);
     c.remove(CACHE_KEY_COLS);
     c.remove(CACHE_KEY_ETAG);
     c.remove(CACHE_KEY_ETAG + '_OBJ');
   } catch(_){}
+}
+
+function _marcarRevisionDashboard() {
+  try {
+    PropertiesService.getScriptProperties().setProperty(CACHE_KEY_ETAG + '_REV', Utilities.getUuid());
+  } catch(_) {}
+}
+
+function _invalidarDashboardTrasCambio() {
+  limpiarCacheDashboard();
+  _marcarRevisionDashboard();
 }
 
 function limpiarCacheDashboard() {
@@ -784,6 +803,7 @@ function limpiarCacheDashboard() {
     const p = PropertiesService.getScriptProperties();
     p.deleteProperty(CACHE_KEY);
     p.deleteProperty(CACHE_KEY + '_TIME');
+    p.deleteProperty(CACHE_KEY_ANALISIS);
     p.deleteProperty(CACHE_KEY_COLS);
     p.deleteProperty(CACHE_KEY_ETAG);
   } catch(_){}
@@ -798,6 +818,7 @@ function limpiarCacheDashboard() {
 
 function onEdit(e) {
   try { _limpiarCacheCorta(); } catch(_){}
+  _marcarRevisionDashboard();
 }
 
 function onInstall(e) {
@@ -1762,12 +1783,9 @@ function cambiarEstadoOPA(payload) {
       hojaAfectada: nombreHoja,
       filaAfectada: filaRaw
     });
-    // Invalidar cache checksums para que el dashboard recargue datos automaticamente
-    try {
-      const sp = PropertiesService.getScriptProperties();
-      try { sp.deleteProperty('DASHBOARD_ETAG_V1'); } catch(_) {}
-      try { sp.deleteProperty('DASHBOARD_CACHE_V1'); } catch(_) {}
-    } catch(_) {}
+    // Invalidar las claves que realmente usa el dashboard para que el próximo
+    // sondeo de los demás usuarios obtenga la fila recién guardada.
+    _invalidarDashboardTrasCambio();
     return {
       ok: true,
       hoja: nombreHoja,
@@ -2024,12 +2042,8 @@ function editarCampoOPA(token, nombreHoja, filaCliente, campoClave, nuevoValor) 
       filaAfectada: filaFinal
     });
 
-    // 6) Invalidar cache
-    try {
-      const sp = PropertiesService.getScriptProperties();
-      try { sp.deleteProperty('DASHBOARD_ETAG_V1'); } catch(_) {}
-      try { sp.deleteProperty('DASHBOARD_CACHE_V1'); } catch(_) {}
-    } catch(_) {}
+    // 6) Invalidar todas las cachés compartidas del dashboard.
+    _invalidarDashboardTrasCambio();
 
     return {
       ok: true,

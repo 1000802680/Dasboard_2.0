@@ -6301,7 +6301,7 @@
         ['F','F1','F2','F3','F4','F5','F6','F7','F8','FM'].forEach(function(k) { fechas[k] = String(row[k] || ''); });
         const filaPendienteConfirmacion = !!row._pendingCreate;
         const registroBusqueda = {
-          hoja: String(row.H || ''), fila: '', rowId: String(row._id || ''), numeroOPA: String(row.O || ''),
+          hoja: String(row.H || ''), fila: Number(row._row) || '', rowId: String(row._id || ''), numeroOPA: String(row.O || ''),
           estadoPlataforma: String(row.E || ''), proyecto: String(row.P || ''), tipoProducto: String(row.T || ''),
           territorio: String(row.TR || ''), personaje: String(row.PJ || ''), subOpa: String(row.SO || ''),
           fechaUltima: String(row.F8 || row.F7 || row.F6 || row.F5 || row.F4 || row.F3 || row.F2 || row.F1 || row.FM || row.F || ''),
@@ -12156,7 +12156,7 @@
         const fechas = { F:row.F, F1:row.F1, F2:row.F2, F3:row.F3, F4:row.F4, F5:row.F5, F6:row.F6, F7:row.F7, F8:row.F8, FM:row.FM };
         const ultimoCampo = ['F8','F7','F6','F5','F4','F3','F2','F1','FM','F'].find(function(key) { return fechas[key] && String(fechas[key]).trim(); });
         return {
-          hoja:row.H || 'SeaTable', fila:'', rowId:row._id || '', numeroOPA:row.O || '',
+          hoja:row.H || 'SeaTable', fila:Number(row._row) || '', rowId:row._id || '', numeroOPA:row.O || '',
           estadoPlataforma:row.E || '', proyecto:row.P || '', tipoProducto:row.T || '',
           territorio:row.TR || '', personaje:row.PJ || '', subOpa:row.SO || '',
           fechaUltima:ultimoCampo ? fechas[ultimoCampo] : '', imagenes:[], guiaImagenes:[],
@@ -12948,8 +12948,12 @@
                 const selected = window._busqOpaCache && window._busqOpaCache[_ceActual.dataId];
                 if (selected) selected.rowId = String(r.rowId);
               }
+              if (_ceActual && Number(r.fila) > 1) {
+                const selected = window._busqOpaCache && window._busqOpaCache[_ceActual.dataId];
+                if (selected) selected.fila = Number(r.fila);
+              }
               _ceSetStatus('✅ Estado y datos de la etapa actualizados en SeaTable. El dashboard también se actualizó.' + (r.fechaEscrita ? ' · Fecha: ' + escapeHTML(String(r.fechaEscrita)) : ''), 'ok');
-              _opaAplicarEdicionLocal(_ceActual.dataId, 'E', String(r.estado || nuevoEstado));
+              _opaAplicarEdicionLocal(_ceActual.dataId, 'E', String(r.estadoNuevo || r.estado || nuevoEstado));
               if (r.fechaCampo && r.fechaEscrita) _opaAplicarEdicionLocal(_ceActual.dataId, r.fechaCampo, String(r.fechaEscrita));
               _opaRefrescarDashboardLocal(_ceActual.dataId);
               // Actualiza la ficha visible; no vuelve a consultar ni reinicia la búsqueda.
@@ -13047,14 +13051,31 @@
         const rowId = String(row.rowId || '');
         const hoja = String(row.hoja || '');
         const opa = normalizarOPA(row.numeroOPA || '');
+        const fila = Number(row.fila) || 0;
         let mainRow = rowId ? datos.find(function(item) {
           return String(item._id || '') === rowId && String(item.H || '') === hoja;
         }) : null;
-        // Algunos registros procedentes de una búsqueda antigua pueden no
-        // traer _id. Usa OPA + hoja como respaldo para reflejar la edición local.
-        if (!mainRow && opa) mainRow = datos.find(function(item) {
-          return String(item.H || '') === hoja && normalizarOPA(item.O || '') === opa;
+        // La fila de hoja identifica la coincidencia exacta incluso si una OPA
+        // aparece repetida por sub-OPA.
+        if (!mainRow && fila > 1) mainRow = datos.find(function(item) {
+          return String(item.H || '') === hoja && Number(item._row) === fila;
         });
+        // Respaldo para datos antiguos sin número de fila, solo si la OPA es única.
+        if (!mainRow && opa) {
+          const coincidencias = datos.filter(function(item) {
+            return String(item.H || '') === hoja && normalizarOPA(item.O || '') === opa;
+          });
+          if (coincidencias.length === 1) mainRow = coincidencias[0];
+          else if (coincidencias.length > 1) {
+            const norm = function(value) { return String(value || '').trim().toLocaleLowerCase('es'); };
+            const especificas = coincidencias.filter(function(item) {
+              return (!row.proyecto || norm(item.P) === norm(row.proyecto)) &&
+                (!row.subOpa || norm(item.SO) === norm(row.subOpa)) &&
+                (!row.personaje || norm(item.PJ) === norm(row.personaje));
+            });
+            if (especificas.length === 1) mainRow = especificas[0];
+          }
+        }
         if (mainRow) {
           mainRow.E = String(row.estadoPlataforma || '');
           mainRow.O = String(row.numeroOPA || '');
@@ -13070,6 +13091,9 @@
           _guardarCacheDashboard({ _ts: Date.now(), registros: datos });
         }
         _invalidateMemo();
+        // Actualiza la colección filtrada de inmediato, también mientras la
+        // pestaña visible es Búsqueda de OPA.
+        procesarDatos();
         // Reconstruye los filtros dependientes (hoja → proyecto → producto →
         // OPA) antes de volver a renderizar. Si el proyecto cambió, el filtro
         // anterior desaparece y el tablero muestra el proyecto actualizado.
