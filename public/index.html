@@ -9245,6 +9245,7 @@
         });
         if (tabKey === 'dashboard') {
           if (tDash) tDash.classList.add('active');
+          try { _pollingSolicitarInmediato(); } catch(_) {}
           if (window.__dashboardVistaPendiente) {
             try { actualizarDashboard(); } catch(_) {}
           }
@@ -9270,6 +9271,7 @@
           }
         } else if (tabKey === 'registros') {
           if (tRegistros) tRegistros.classList.add('active');
+          try { _pollingSolicitarInmediato(); } catch(_) {}
           // El dashboard ya mantiene datosFiltrados al actualizar datos y filtros.
           // No vuelvas a recorrer miles de filas dentro del clic de navegación.
           _registrosProgramarRender();

@@ -789,6 +789,13 @@ async function refreshSharedSnapshotFromDurable(env, cache, currentUpdatedAt) {
 export async function getDashboardSnapshotStatus(env, context = null) {
   const cacheKey = dashboardDataCacheKey(env);
   const sharedCache = getSharedDashboardCache(env);
+  // Actualiza desde SeaTable solo las filas cambiadas desde el último cursor.
+  // El lease y el intervalo compartidos hacen que 30 usuarios no lancen 30
+  // lecturas: una sola Function ejecuta el delta y todos reciben su nueva revisión.
+  if (sharedCache && !(await hasActiveDashboardMarker(sharedCache, env, "mutation-pending", DASHBOARD_MUTATION_LEASE_MS))) {
+    try { await refreshDashboardDelta(env); }
+    catch (error) { console.warn("No se pudo sincronizar el delta del dashboard:", error?.message || error); }
+  }
   let metadata = await readSharedDashboardMetadata(sharedCache, env);
   if (!metadata && globalThis.__dashboardSnapshotMetadata?.key === cacheKey) metadata = globalThis.__dashboardSnapshotMetadata;
   if (!metadata && globalThis.__dashboardRowsCache?.key === cacheKey) {
