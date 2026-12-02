@@ -5323,17 +5323,18 @@
             let localSnapshotTs = 0;
             try { localSnapshotTs = Number(JSON.parse(localStorage.getItem(STORAGE_CACHE_KEY) || '{}')._ts || 0); } catch(_) {}
             const incomingSnapshotTs = Number(respuesta.updatedAt || 0);
-            // Una respuesta que solo contiene la copia previa no debe pisar los
-            // cambios locales ni recibir una marca de tiempo nueva: eso hacía
-            // parecer reciente una copia vieja después de recargar la página.
-            if (!refreshPending || !Array.isArray(datos) || !datos.length || incomingSnapshotTs >= localSnapshotTs) {
+            // Nunca reemplazar una copia local más reciente con un snapshot
+            // atrasado de otra región/isolate, aunque la respuesta no marque
+            // explícitamente una sincronización pendiente.
+            const incomingNotOlder = !localSnapshotTs || (incomingSnapshotTs > 0 && incomingSnapshotTs >= localSnapshotTs);
+            if (incomingNotOlder || !Array.isArray(datos) || !datos.length) {
               datos = incomingRecords;
             }
             _dashboardRefreshPending = refreshPending;
 
             const serverTs = incomingSnapshotTs || Date.now();
             _dashboardLastServerSuccessAt = Date.now();
-            if (!refreshPending) _guardarCacheDashboard({ _ts: serverTs, registros: datos });
+            if (!refreshPending) _guardarCacheDashboard({ _ts: Math.max(serverTs, localSnapshotTs), registros: datos });
 
             llenarFiltroHoja();
             actualizarListasYDashboard();

@@ -1126,34 +1126,25 @@ export async function updateDashboardRow(env, tableName, rowId, values, context 
     const detail = String(body.error_msg || body.error || body.detail || body.message || "").trim().slice(0, 240);
     throw new Error(`SeaTable no guardó los cambios en ${tableName} (HTTP ${response.status}). Verifica que SEATABLE_API_TOKEN tenga permiso de lectura y escritura.${detail ? ` ${detail}` : ""}`);
   }
-  const publishUpdate = async () => {
-    try {
-      const published = await publishUpdatedDashboardRecord(env, tableName, rowId, canonicalValues, context);
-      if (!published) await invalidateDashboardSnapshot(env);
-    } catch (error) {
-      console.warn("No se pudo propagar el cambio a la copia del dashboard:", error?.message || error);
-      await invalidateDashboardSnapshot(env);
+  // Publica la fila editada en el snapshot compartido antes de confirmar la
+  // escritura. Dejar esta operación únicamente en waitUntil permitía que la
+  // respuesta de Pages terminara correctamente mientras otros clientes seguían
+  // leyendo el estado anterior de la copia.
+  await setDashboardMutationPending(env, true);
+  try {
+    const published = await publishUpdatedDashboardRecord(env, tableName, rowId, canonicalValues, context);
+    if (!published) {
+      // Si la fila no estaba en el snapshot (copia incompleta o fría), reconstruye
+      // una sola vez desde la fuente para que el cambio confirmado no quede oculto.
+      await loadDashboardRecords(env, { forceRefresh: true });
+      const publishedAfterRefresh = await publishUpdatedDashboardRecord(env, tableName, rowId, canonicalValues, context);
+      if (!publishedAfterRefresh) await invalidateDashboardSnapshot(env);
     }
-  };
-  if (typeof context?.waitUntil === "function") {
-    // No bloquear las ediciones y cargas de fotos serializando toda la copia
-    // del dashboard. El marcador ligero despierta el sondeo; la fila se publica
-    // en segundo plano y, si falla, el sondeo reconstruye desde SeaTable.
-    await setDashboardMutationPending(env, true);
+  } catch (error) {
+    console.warn("No se pudo propagar el cambio a la copia del dashboard:", error?.message || error);
     await invalidateDashboardSnapshot(env);
-    context.waitUntil((async () => {
-      try {
-        const published = await publishUpdatedDashboardRecord(env, tableName, rowId, canonicalValues);
-        if (!published) await invalidateDashboardSnapshot(env);
-      } catch (error) {
-        console.warn("No se pudo propagar el cambio a la copia del dashboard:", error?.message || error);
-        await invalidateDashboardSnapshot(env);
-      } finally {
-        await setDashboardMutationPending(env, false);
-      }
-    })());
-  } else {
-    await publishUpdate();
+  } finally {
+    await setDashboardMutationPending(env, false);
   }
   return body;
 }
