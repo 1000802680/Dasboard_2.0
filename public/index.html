@@ -312,7 +312,6 @@
 
     /* Todos ven el estado y el color; el diagnóstico detallado queda para admins. */
     #syncStatus { display: inline-flex !important; }
-    html:not(.es-admin-dashboard) #syncTime { display: none !important; }
 
     .sync-status.sync-offline {
       background: linear-gradient(180deg, rgba(245,158,11,.08), rgba(245,158,11,.02));
@@ -5088,18 +5087,48 @@
     }
 
 
+    var _syncTextoActual = 'Sincronizando...';
+    var _syncOfflineActual = false;
+    var _syncHoraConfirmada = '';
+
     function actualizarSyncStatus(textoMsj, offline) {
       try {
         const el = document.getElementById('syncStatus');
         const t = document.getElementById('syncTime');
         if (!el || !t) return;
-        if (offline) {
+        _syncTextoActual = textoMsj || 'Sincronizando...';
+        _syncOfflineActual = !!offline;
+        if (_syncOfflineActual) {
           el.classList.add('sync-offline');
         } else {
           el.classList.remove('sync-offline');
         }
-        t.textContent = '· ' + (textoMsj || ('Sincronizando...'));
+        if (!_syncOfflineActual) {
+          const hora = String(_syncTextoActual).match(/\b\d{1,2}:\d{2}(?::\d{2})?\b/);
+          if (hora) _syncHoraConfirmada = hora[0];
+        }
+        const esAdmin = document.documentElement.classList.contains('es-admin-dashboard');
+        if (esAdmin) {
+          t.style.display = '';
+          t.textContent = '· ' + _syncTextoActual;
+        } else if (!_syncOfflineActual && _syncHoraConfirmada) {
+          t.style.display = '';
+          t.textContent = '· ' + _syncHoraConfirmada;
+        } else {
+          t.style.display = 'none';
+          t.textContent = '';
+        }
       } catch(_) {}
+    }
+
+    function _actualizarSyncConfirmado(fechaActualizacion, totalFilas) {
+      const fecha = String(fechaActualizacion || '');
+      const filas = Number(totalFilas) || 0;
+      actualizarSyncStatus('Sincronizado hace instantes · ' + fecha + ' · ' + filas + ' filas', false);
+      if (document.documentElement.classList.contains('es-admin-dashboard')) {
+        const t = document.getElementById('syncTime');
+        if (t) t.innerHTML = '· Sincronizado <span class="sync-time-fast">hace instantes</span> · ' + fecha + ' · ' + filas + ' filas';
+      }
     }
 
 
@@ -10694,6 +10723,7 @@
         if (!btn) return;
         const esAdminActual = !!(_authSesionActual && _authSesionActual.logueado && String(_authSesionActual.rol || '').toUpperCase() === 'ADMINISTRADOR');
         document.documentElement.classList.toggle('es-admin-dashboard', esAdminActual);
+        actualizarSyncStatus(_syncTextoActual, _syncOfflineActual);
         if (_authSesionActual && _authSesionActual.logueado) {
           const nom = String(_authSesionActual.nombreCompleto || _authSesionActual.username || 'U');
           const initials = nom.split(/\s+/).map(function(s){ return s ? s.charAt(0).toUpperCase() : ''; }).join('').slice(0, 2) || 'U';
@@ -13406,25 +13436,13 @@
             _ultimoEtag = nuevoEtag;
             try { localStorage.setItem(ETAG_STORAGE_KEY, nuevoEtag); } catch(_){}
             // Seed inicial exitoso → actualizar reloj y SALIR. No recargar.
-            try {
-              const t = document.getElementById('syncTime');
-              if (t && resp.fechaActualizacion) {
-                t.innerHTML = '· Sincronizado <span class="sync-time-fast">hace instantes</span> · ' +
-                  resp.fechaActualizacion + ' · ' + (resp.totalFilas||0) + ' filas';
-              }
-            } catch(_){}
+            try { if (resp.fechaActualizacion) _actualizarSyncConfirmado(resp.fechaActualizacion, resp.totalFilas); } catch(_){}
             return;
           }
 
           // ✅ Sin cambios → solo actualizar reloj y salir
           if (_ultimoEtag === nuevoEtag) {
-            try {
-              const t = document.getElementById('syncTime');
-              if (t && resp.fechaActualizacion) {
-                t.innerHTML = '· Sincronizado <span class="sync-time-fast">hace instantes</span> · ' +
-                  resp.fechaActualizacion + ' · ' + (resp.totalFilas||0) + ' filas';
-              }
-            } catch(_){}
+            try { if (resp.fechaActualizacion) _actualizarSyncConfirmado(resp.fechaActualizacion, resp.totalFilas); } catch(_){}
             return;
           }
 
