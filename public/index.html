@@ -244,6 +244,46 @@
       gap: 8px;
     }
 
+    .filters { position: relative; z-index: 20; overflow: visible; }
+    .filter-group:has(.global-multi-filter) { position: relative; }
+    .global-multi-filter { position: relative; width: 100%; }
+    .global-multi-trigger {
+      width: 100%; min-height: 44px; display: flex; align-items: center;
+      justify-content: space-between; gap: 10px; padding: 10px 13px;
+      border: 1px solid var(--border); border-radius: 10px; background: var(--white);
+      color: var(--slate); font-family: inherit; font-size: 13.5px; font-weight: 500;
+      line-height: 1.35; text-align: left; cursor: pointer;
+    }
+    .global-multi-trigger:hover, .global-multi-trigger[aria-expanded="true"] {
+      border-color: var(--primary); box-shadow: 0 0 0 3px rgba(30,64,175,.08);
+    }
+    .global-multi-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .global-multi-caret { color: #64748b; flex: 0 0 auto; transition: transform .16s ease; }
+    .global-multi-trigger[aria-expanded="true"] .global-multi-caret { transform: rotate(180deg); }
+    .global-multi-menu {
+      position: absolute; z-index: 1000; top: calc(100% + 7px); left: 0; right: 0;
+      min-width: 250px; padding: 10px; border: 1px solid #d8e2f0; border-radius: 12px;
+      background: #fff; box-shadow: 0 14px 36px rgba(15,23,42,.18);
+    }
+    .global-multi-menu[hidden] { display: none; }
+    .global-multi-menu-actions { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+    .global-multi-menu-actions button {
+      border: 0; border-radius: 7px; padding: 6px 8px; background: #eff6ff;
+      color: #1d4ed8; font-family: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+    }
+    .global-multi-search {
+      width: 100%; margin-bottom: 7px; padding: 8px 10px; border: 1px solid var(--border);
+      border-radius: 8px; font-family: inherit; font-size: 12px; outline: none;
+    }
+    .global-multi-options { max-height: 260px; overflow: auto; overscroll-behavior: contain; }
+    .global-multi-option {
+      display: flex; align-items: center; gap: 9px; padding: 8px 7px; border-radius: 7px;
+      color: #334155; font-size: 12.5px; cursor: pointer;
+    }
+    .global-multi-option:hover { background: #f1f5f9; }
+    .global-multi-option input { width: 15px; height: 15px; margin: 0; accent-color: #2563eb; }
+    .global-multi-empty { padding: 10px 7px; color: #64748b; font-size: 12px; }
+
     .filter-label {
       display: flex;
       align-items: center;
@@ -3558,9 +3598,19 @@
           </svg>
           Proyecto
         </div>
-        <select id="filtroProyecto" onchange="actualizarListasYDashboard()">
+        <div class="global-multi-filter" id="filtroProyecto-multi">
+          <button type="button" class="global-multi-trigger" id="filtroProyecto-trigger" aria-expanded="false" aria-controls="filtroProyecto-menu" onclick="_globalMultiToggleMenu('filtroProyecto', event)">
+            <span class="global-multi-summary" id="filtroProyecto-summary">Todos los proyectos</span><span class="global-multi-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="global-multi-menu" id="filtroProyecto-menu" hidden>
+            <div class="global-multi-menu-actions"><button type="button" onclick="_globalMultiSetAll('filtroProyecto', true, event)">Seleccionar todos</button><button type="button" onclick="_globalMultiSetAll('filtroProyecto', false, event)">Limpiar</button></div>
+            <input class="global-multi-search" type="search" placeholder="Buscar proyecto…" aria-label="Buscar proyecto" oninput="_globalMultiSearch('filtroProyecto', this.value)">
+            <div class="global-multi-options" id="filtroProyecto-options"></div>
+          </div>
+        <select id="filtroProyecto" multiple hidden aria-hidden="true">
           <option value="">Todos los proyectos</option>
         </select>
+        </div>
       </div>
 
       <div class="filter-group">
@@ -3571,9 +3621,19 @@
           </svg>
           Tipo de Producto
         </div>
-        <select id="filtroProducto" onchange="actualizarListasYDashboard()">
+        <div class="global-multi-filter" id="filtroProducto-multi">
+          <button type="button" class="global-multi-trigger" id="filtroProducto-trigger" aria-expanded="false" aria-controls="filtroProducto-menu" onclick="_globalMultiToggleMenu('filtroProducto', event)">
+            <span class="global-multi-summary" id="filtroProducto-summary">Todos los productos</span><span class="global-multi-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="global-multi-menu" id="filtroProducto-menu" hidden>
+            <div class="global-multi-menu-actions"><button type="button" onclick="_globalMultiSetAll('filtroProducto', true, event)">Seleccionar todos</button><button type="button" onclick="_globalMultiSetAll('filtroProducto', false, event)">Limpiar</button></div>
+            <input class="global-multi-search" type="search" placeholder="Buscar tipo de producto…" aria-label="Buscar tipo de producto" oninput="_globalMultiSearch('filtroProducto', this.value)">
+            <div class="global-multi-options" id="filtroProducto-options"></div>
+          </div>
+        <select id="filtroProducto" multiple hidden aria-hidden="true">
           <option value="">Todos los productos</option>
         </select>
+        </div>
       </div>
 
       <div class="filter-group">
@@ -5649,16 +5709,15 @@
     function procesarDatos() {
       // Lee el DOM una vez por filtrado; no repitas consultas para cada una de las miles de filas.
       const hoja = limpiarTexto(document.getElementById('filtroHoja').value);
-      const proyecto = limpiarTexto(document.getElementById('filtroProyecto').value);
-      const producto = limpiarTexto(document.getElementById('filtroProducto').value);
-      const claveProducto = _claveOpcionProducto(producto);
+      const proyectos = _globalMultiValues('filtroProyecto').map(limpiarTexto);
+      const productos = _globalMultiValues('filtroProducto').map(_claveOpcionProducto);
       const opa = limpiarTexto(document.getElementById('filtroOPA').value);
       const estado = estadoSeleccionado ? normalizarEstado(estadoSeleccionado) : '';
 
       datosFiltrados = datos.filter(function(x) {
         if (hoja !== '' && limpiarTexto(x.H) !== hoja) return false;
-        if (proyecto !== '' && limpiarTexto(x.P) !== proyecto) return false;
-        if (producto !== '' && _claveOpcionProducto(x.T) !== claveProducto) return false;
+        if (proyectos.length && !proyectos.includes(limpiarTexto(x.P))) return false;
+        if (productos.length && !productos.includes(_claveOpcionProducto(x.T))) return false;
         if (opa !== '' && limpiarTexto(x.O) !== opa) return false;
         if (estado !== '' && normalizarEstado(x.E) !== estado) return false;
         return true;
@@ -6050,9 +6109,11 @@
         return '<option value="' + escapeAttr(tabla) + '">' + escapeHTML(tabla) + '</option>';
       }).join('');
       if (actual && tablas.includes(actual)) select.value = actual;
+      const proyectosSeleccionados = _globalMultiValues('filtroProyecto');
+      const productosSeleccionados = _globalMultiValues('filtroProducto');
       const valoresActuales = {
-        P: limpiarTexto(document.getElementById('filtroProyecto') && document.getElementById('filtroProyecto').value),
-        T: limpiarTexto(document.getElementById('filtroProducto') && document.getElementById('filtroProducto').value)
+        P: proyectosSeleccionados.length === 1 ? proyectosSeleccionados[0] : '',
+        T: productosSeleccionados.length === 1 ? productosSeleccionados[0] : ''
       };
       ['P','T','TE','M','TR','PJ','PO'].forEach(function(key) {
         const campo = document.getElementById('crear-opa-' + key);
@@ -6667,6 +6728,94 @@
         .trim();
     }
 
+    function _globalMultiValues(id) {
+      const select = document.getElementById(id);
+      if (!select) return [];
+      return Array.from(select.selectedOptions || []).map(function(option) {
+        return String(option.value || '').trim();
+      }).filter(Boolean);
+    }
+
+    function _globalMultiRender(id, textoInicial) {
+      const select = document.getElementById(id);
+      const list = document.getElementById(id + '-options');
+      const summary = document.getElementById(id + '-summary');
+      if (!select || !list || !summary) return;
+      const selected = new Set(_globalMultiValues(id));
+      const options = Array.from(select.options).filter(function(option) { return option.value !== ''; });
+      summary.textContent = selected.size === 0 ? textoInicial : selected.size === 1
+        ? Array.from(selected)[0]
+        : selected.size + (id === 'filtroProyecto' ? ' proyectos seleccionados' : ' tipos seleccionados');
+      list.innerHTML = '';
+      if (!options.length) {
+        const empty = document.createElement('div');
+        empty.className = 'global-multi-empty';
+        empty.textContent = 'No hay opciones disponibles.';
+        list.appendChild(empty);
+        return;
+      }
+      options.forEach(function(option) {
+        const label = document.createElement('label');
+        label.className = 'global-multi-option';
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.value = option.value;
+        checkbox.checked = selected.has(option.value);
+        checkbox.addEventListener('change', function() {
+          option.selected = checkbox.checked;
+          _globalMultiRender(id, textoInicial);
+          actualizarListasYDashboard();
+        });
+        const text = document.createElement('span');
+        text.textContent = option.textContent;
+        label.appendChild(checkbox);
+        label.appendChild(text);
+        list.appendChild(label);
+      });
+      const search = document.querySelector('#' + id + '-menu .global-multi-search');
+      if (search) _globalMultiSearch(id, search.value);
+    }
+
+    function _globalMultiSearch(id, query) {
+      const list = document.getElementById(id + '-options');
+      if (!list) return;
+      const needle = limpiarTexto(query).toLocaleLowerCase('es');
+      Array.from(list.querySelectorAll('.global-multi-option')).forEach(function(row) {
+        row.hidden = needle !== '' && !limpiarTexto(row.textContent).toLocaleLowerCase('es').includes(needle);
+      });
+    }
+
+    function _globalMultiToggleMenu(id, event) {
+      if (event) event.stopPropagation();
+      const menu = document.getElementById(id + '-menu');
+      const trigger = document.getElementById(id + '-trigger');
+      if (!menu || !trigger) return;
+      const willOpen = menu.hidden;
+      document.querySelectorAll('.global-multi-menu').forEach(function(other) { other.hidden = true; });
+      document.querySelectorAll('.global-multi-trigger').forEach(function(other) { other.setAttribute('aria-expanded', 'false'); });
+      menu.hidden = !willOpen;
+      trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+      if (willOpen) {
+        const search = menu.querySelector('.global-multi-search');
+        if (search) search.focus();
+      }
+    }
+
+    function _globalMultiSetAll(id, checked, event) {
+      if (event) event.stopPropagation();
+      const select = document.getElementById(id);
+      if (!select) return;
+      Array.from(select.options).forEach(function(option) { option.selected = checked && option.value !== ''; });
+      _globalMultiRender(id, id === 'filtroProyecto' ? 'Todos los proyectos' : 'Todos los productos');
+      actualizarListasYDashboard();
+    }
+
+    document.addEventListener('click', function(event) {
+      if (event.target && event.target.closest && event.target.closest('.global-multi-filter')) return;
+      document.querySelectorAll('.global-multi-menu').forEach(function(menu) { menu.hidden = true; });
+      document.querySelectorAll('.global-multi-trigger').forEach(function(trigger) { trigger.setAttribute('aria-expanded', 'false'); });
+    });
+
     function actualizarListasYDashboard() {
       const hoja = limpiarTexto(document.getElementById('filtroHoja').value);
       // Los filtros de proyecto/producto deben representar filas que sí aparecen
@@ -6684,9 +6833,9 @@
         'Todos los proyectos'
       );
 
-      const proyecto = limpiarTexto(document.getElementById('filtroProyecto').value);
+      const proyectos = _globalMultiValues('filtroProyecto').map(limpiarTexto);
       const filtradosProyecto = filtradosHoja.filter(function(x) {
-        return proyecto === '' || limpiarTexto(x.P) === proyecto;
+        return !proyectos.length || proyectos.includes(limpiarTexto(x.P));
       });
 
       // Elimina opciones vacías y duplicados que solo difieren por mayúsculas,
@@ -6703,10 +6852,9 @@
         'Todos los productos'
       );
 
-      const producto = limpiarTexto(document.getElementById('filtroProducto').value);
-      const claveProducto = _claveOpcionProducto(producto);
+      const productosSeleccionados = _globalMultiValues('filtroProducto').map(_claveOpcionProducto);
       const filtradosProducto = filtradosProyecto.filter(function(x) {
-        return !claveProducto || _claveOpcionProducto(x.T) === claveProducto;
+        return !productosSeleccionados.length || productosSeleccionados.includes(_claveOpcionProducto(x.T));
       });
 
       llenarFiltroOPA(filtradosProducto);
@@ -9002,8 +9150,9 @@
       const select =
         document.getElementById(id);
 
-      const valorActual =
-        select.value;
+      const valorActual = (id === 'filtroProyecto' || id === 'filtroProducto')
+        ? _globalMultiValues(id)
+        : select.value;
 
       const unicos =
         contarUnicosArray(valores)
@@ -9027,13 +9176,24 @@
 
       });
 
-      if (
-        unicos.includes(valorActual)
-      ) {
-
-        select.value =
-          valorActual;
-
+      if (id === 'filtroProyecto' || id === 'filtroProducto') {
+        const conservados = valorActual.filter(function(valor) {
+          if (id === 'filtroProducto') {
+            const clave = _claveOpcionProducto(valor);
+            return unicos.some(function(opcion) { return _claveOpcionProducto(opcion) === clave; });
+          }
+          return unicos.includes(valor);
+        });
+        Array.from(select.options).forEach(function(option) {
+          option.selected = option.value !== '' && conservados.some(function(valor) {
+            return id === 'filtroProducto'
+              ? _claveOpcionProducto(valor) === _claveOpcionProducto(option.value)
+              : valor === option.value;
+          });
+        });
+        _globalMultiRender(id, textoInicial);
+      } else if (unicos.includes(valorActual)) {
+        select.value = valorActual;
       }
 
     }
@@ -9090,9 +9250,11 @@
 
       document.getElementById('filtroHoja').value = '';
 
-      document.getElementById('filtroProyecto').value = '';
-
-      document.getElementById('filtroProducto').value = '';
+      ['filtroProyecto', 'filtroProducto'].forEach(function(id) {
+        const select = document.getElementById(id);
+        if (select) Array.from(select.options).forEach(function(option) { option.selected = false; });
+        _globalMultiRender(id, id === 'filtroProyecto' ? 'Todos los proyectos' : 'Todos los productos');
+      });
 
       document.getElementById('filtroOPA').value = '';
 
