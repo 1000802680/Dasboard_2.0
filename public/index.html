@@ -533,7 +533,7 @@
 
     .summary-status-cards {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 14px;
     }
 
@@ -3730,18 +3730,12 @@
         </div>
       </div>
 
-      <!-- CINCO INDICADORES -->
+      <!-- INDICADORES PRINCIPALES -->
       <div class="summary-status-cards">
         <div class="summary-status-card blue">
           <div class="summary-status-title">OPAs activas</div>
           <div class="summary-status-value" id="totalConceptos">0</div>
           <div class="summary-status-sub">Según filtros activos · sin canceladas</div>
-        </div>
-
-        <div class="summary-status-card orange">
-          <div class="summary-status-title">Pendientes de aprobación final</div>
-          <div class="summary-status-value" id="totalPendientes">0</div>
-          <div class="summary-status-sub">Activas que aún no están aprobadas o cerradas</div>
         </div>
 
         <div class="summary-status-card process">
@@ -3756,11 +3750,6 @@
           <div class="summary-status-sub">OPAs que ya llegaron a aprobación final</div>
         </div>
 
-        <div class="summary-status-card red">
-          <div class="summary-status-title">Cancelados</div>
-          <div class="summary-status-value" id="totalCancelados">0</div>
-          <div class="summary-status-sub">OPAs canceladas</div>
-        </div>
       </div>
 
     </div>
