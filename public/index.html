@@ -4487,9 +4487,9 @@
       </div>
       <div class="panel" style="padding:0;overflow:hidden;">
         <div style="overflow:auto;max-height:72vh;">
-          <table id="registros-base-table" class="opa-table" style="width:100%;min-width:1960px;">
+          <table id="registros-base-table" class="opa-table" style="width:100%;min-width:2080px;">
             <thead style="position:sticky;top:0;z-index:2;background:#f8fafc;"><tr>
-              <th>Número de OPA</th><th>Proyecto</th><th>Tipo de producto</th><th>Tipo de producto específico</th><th>Nombre de producto en OPA</th><th>Personaje</th><th>Fotos del producto</th><th>Estado plataforma</th><th>Fechas de etapas</th>
+              <th>Número de OPA</th><th>Proyecto</th><th>Tipo de producto</th><th>Tipo de producto específico</th><th>Nombre de producto en OPA</th><th>Personaje</th><th>Fotos del producto</th><th>Estado plataforma</th><th>Fechas de etapas</th><th>Acción</th>
             </tr><tr class="registro-filtros">
               <th><input type="search" class="registro-col-filter" data-filter-column="O" aria-label="Buscar una OPA exacta" placeholder="Pegar OPA…" autocomplete="off" oninput="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"></th>
               <th><select class="registro-col-filter" data-filter-column="P" aria-label="Filtrar proyecto" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los proyectos</option></select></th>
@@ -4499,7 +4499,7 @@
               <th><select class="registro-col-filter" data-filter-column="PJ" aria-label="Filtrar personaje" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los personajes</option></select></th>
               <th><select class="registro-col-filter" data-filter-column="FOTOS" aria-label="Filtrar fotos" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todas las fotos</option><option value="Con fotos">Con fotos</option><option value="Sin fotos">Sin fotos</option></select></th>
               <th><select class="registro-col-filter" data-filter-column="E" aria-label="Filtrar estado" onchange="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"><option value="">Todos los estados</option></select></th>
-              <th><input class="registro-col-filter" data-filter-column="FECHAS" aria-label="Filtrar fechas de etapas" placeholder="Filtrar fecha…" oninput="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"></th>
+              <th><input class="registro-col-filter" data-filter-column="FECHAS" aria-label="Filtrar fechas de etapas" placeholder="Filtrar fecha…" oninput="filtrarColumnaRegistrosBase(this)" onclick="event.stopPropagation()"></th><th></th>
             </tr></thead>
             <tbody id="registros-base-body"><tr><td style="text-align:center;padding:24px;color:#64748b;">Cargando registros…</td></tr></tbody>
           </table>
@@ -6465,7 +6465,7 @@
       if (contador) contador.textContent = total.toLocaleString() + (total === 1 ? ' registro' : ' registros');
       if (info) info.textContent = total ? 'Mostrando ' + (desde + 1).toLocaleString() + '–' + Math.min(desde + REGISTROS_POR_PAGINA, total).toLocaleString() + ' de ' + total.toLocaleString() + ' · Página ' + paginaRegistrosBase + ' de ' + maxPagina : 'No hay registros para los filtros seleccionados.';
       if (!pagina.length) {
-        body.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:24px;color:#64748b;">No hay registros para los filtros seleccionados.</td></tr>';
+        body.innerHTML = '<tr><td colspan="10" style="text-align:center;padding:24px;color:#64748b;">No hay registros para los filtros seleccionados.</td></tr>';
         return;
       }
       const puedeEditar = !!(_authSesionActual && _authSesionActual.token && (!_authSesionActual.permisos || _authSesionActual.permisos.cambiar_estado !== false) && !window.CLOUD_READ_ONLY);
@@ -6525,7 +6525,8 @@
           '<td style="min-width:180px;padding:10px;border-bottom:1px solid #e2e8f0;"><span data-opa-field="' + escapeAttr(dataId + ':PJ') + '">' + escapeHTML(row.PJ || '—') + '</span>' + lapiz('PJ','Personaje','🧍') + '</td>' +
           '<td style="min-width:150px;max-width:220px;padding:8px;border-bottom:1px solid #e2e8f0;"><div style="display:flex;flex-wrap:wrap;align-items:center;">' + photos + '</div></td>' +
           '<td style="min-width:210px;padding:10px;border-bottom:1px solid #e2e8f0;white-space:nowrap;">' + estado + '</td>' +
-          '<td style="min-width:650px;padding:8px;border-bottom:1px solid #e2e8f0;"><div style="display:grid;grid-template-columns:repeat(3,minmax(145px,1fr));gap:6px;">' + dateCards + '</div>' + (puedeEliminarOPA && !filaPendienteConfirmacion && row.O && row.P && row.M && row.H && row._id ? '<div style="display:flex;justify-content:flex-end;margin-top:8px;"><button type="button" data-opa-number="' + escapeAttr(row.O) + '" data-opa-project="' + escapeAttr(row.P) + '" data-opa-brand="' + escapeAttr(row.M) + '" data-opa-table="' + escapeAttr(row.H) + '" data-opa-row-id="' + escapeAttr(row._id) + '" onclick="_registrosEliminarOPA(event,this)" title="Eliminar solo esta fila de OPA, proyecto y marca" aria-label="Eliminar fila seleccionada de OPA ' + escapeAttr(row.O) + '" style="display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid #fecaca;border-radius:9px;background:#fff1f2;color:#b91c1c;cursor:pointer;font-size:11px;font-weight:800;box-shadow:0 1px 2px rgba(185,28,28,.10);">🗑️ Eliminar fila seleccionada</button></div>' : '') + '</td>' +
+          '<td style="min-width:650px;padding:8px;border-bottom:1px solid #e2e8f0;"><div style="display:grid;grid-template-columns:repeat(3,minmax(145px,1fr));gap:6px;">' + dateCards + '</div></td>' +
+          '<td style="min-width:190px;padding:10px;border-bottom:1px solid #e2e8f0;text-align:center;">' + (puedeEliminarOPA && !filaPendienteConfirmacion && row.O && row.P && row.M && row.H && row._id ? '<button type="button" data-opa-number="' + escapeAttr(row.O) + '" data-opa-project="' + escapeAttr(row.P) + '" data-opa-brand="' + escapeAttr(row.M) + '" data-opa-table="' + escapeAttr(row.H) + '" data-opa-row-id="' + escapeAttr(row._id) + '" onclick="_registrosEliminarOPA(event,this)" title="Eliminar solo esta fila de OPA, proyecto y marca" aria-label="Eliminar fila seleccionada de OPA ' + escapeAttr(row.O) + '" style="display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid #fecaca;border-radius:9px;background:#fff1f2;color:#b91c1c;cursor:pointer;font-size:11px;font-weight:800;box-shadow:0 1px 2px rgba(185,28,28,.10);">🗑️ Eliminar fila seleccionada</button>' : '<span style="color:#94a3b8;font-size:11px;">—</span>') + '</td>' +
           '</tr>';
       }).join('');
       body.innerHTML = html;
@@ -10664,6 +10665,7 @@
         google.script.run.withSuccessHandler(function(result) {
           _authPresenceInFlight = false;
           if (result && result.ok && _authSesionActual && result.ultimoAcceso) _authSesionActual.ultimoAcceso = result.ultimoAcceso;
+          else if (result && result.ok === false && _authSesionActual && _authSesionActual.token) _authCerrarSesionForzada(result.error || result.mensaje);
         }).withFailureHandler(function() { _authPresenceInFlight = false; }).heartbeatPresence(_authSesionActual.token);
       } catch(_) { _authPresenceInFlight = false; }
     }
@@ -10690,6 +10692,19 @@
       try { if (_authPresenceTimer) clearInterval(_authPresenceTimer); } catch(_) {}
       _authPresenceTimer = null;
       _authPresenceInFlight = false;
+    }
+
+    function _authCerrarSesionForzada(detalle) {
+      try {
+        _authSesionActual = null;
+        _authPresenciaDetener();
+        _authBorrarTokenSesion();
+        _authActualizarHeader();
+        try { _aplicarPermisosUI(); } catch(_) {}
+        _authAbrirModal();
+        _authCambiarTab('login');
+        _authSetStatus('Tu sesión fue cerrada por el administrador. Inicia sesión para continuar.', 'error');
+      } catch(_) {}
     }
 
     function _authAbrirModal() {
@@ -11218,7 +11233,9 @@
               for (let j=0;j<_PERMISOS_META.length;j++) {
                 html += '<th style="padding:8px 6px;border-bottom:1px solid #cbd5e1;font-size:10.5px;text-align:center;" title="' + escapeAttr(_PERMISOS_META[j].desc) + '">' + _PERMISOS_META[j].label + '</th>';
               }
-              html += '<th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;font-size:11px;text-align:center;">Acciones</th>';
+              html += '<th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;font-size:11px;text-align:center;">Guardar</th>';
+              html += '<th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;font-size:11px;text-align:center;">Acción</th>';
+              html += '<th style="padding:8px 10px;border-bottom:1px solid #cbd5e1;font-size:11px;text-align:center;">Cerrar sesión</th>';
               html += '</tr></thead><tbody>';
               for (let i=0;i<list.length;i++) {
                 const u = list[i];
@@ -11244,11 +11261,12 @@
                     ' title="' + escapeAttr(pm.desc) + '" style="width:16px;height:16px;cursor:' + (forzarAdmin ? 'not-allowed' : 'pointer') + ';">';
                   html += '</td>';
                 }
-                html += '<td style="padding:8px 10px;border-bottom:1px solid #f1f5f9;text-align:center;">';
-                html += '<button type="button" onclick="_permGuardar(\'' + escapeAttr(usrKey) + '\')" style="padding:5px 10px;border-radius:9999px;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;border:1px solid #1e40af;font-weight:800;font-size:10.5px;cursor:pointer;">💾 Guardar</button>';
                 const esMiCuenta = String(_authSesionActual && _authSesionActual.username || '').trim().toLocaleLowerCase() === usrKey.trim().toLocaleLowerCase();
-                html += esMiCuenta ? '<div style="margin-top:5px;font-size:10px;color:#64748b;">Tu cuenta</div>' : '<button type="button" data-username="' + escapeAttr(usrKey) + '" onclick="_adminEliminarCuenta(this.dataset.username)" style="display:block;margin:5px auto 0;padding:5px 9px;border-radius:999px;background:#fff1f2;color:#b91c1c;border:1px solid #fecaca;font-weight:800;font-size:10.5px;cursor:pointer;">🗑️ Eliminar cuenta</button>';
+                html += '<td style="padding:8px 10px;border-bottom:1px solid #f1f5f9;text-align:center;"><button type="button" onclick="_permGuardar(\'' + escapeAttr(usrKey) + '\')" style="padding:5px 10px;border-radius:9999px;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;border:1px solid #1e40af;font-weight:800;font-size:10.5px;cursor:pointer;">💾 Guardar</button></td>';
+                html += '<td style="padding:8px 10px;border-bottom:1px solid #f1f5f9;text-align:center;">';
+                html += esMiCuenta ? '<span style="font-size:10px;color:#64748b;">Tu cuenta</span>' : '<button type="button" data-username="' + escapeAttr(usrKey) + '" onclick="_adminEliminarCuenta(this.dataset.username)" style="padding:5px 9px;border-radius:999px;background:#fff1f2;color:#b91c1c;border:1px solid #fecaca;font-weight:800;font-size:10.5px;cursor:pointer;">🗑️ Eliminar cuenta</button>';
                 html += '</td>';
+                html += '<td style="padding:8px 10px;border-bottom:1px solid #f1f5f9;text-align:center;">' + (esMiCuenta ? '<span style="font-size:10px;color:#64748b;">Tu sesión</span>' : '<button type="button" data-username="' + escapeAttr(usrKey) + '" onclick="_adminCerrarSesionUsuario(this.dataset.username)" style="padding:5px 9px;border-radius:999px;background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;font-weight:800;font-size:10.5px;cursor:pointer;">↪ Cerrar sesión</button>') + '</td>';
                 html += '</tr>';
               }
               html += '</tbody></table>';
@@ -11313,6 +11331,22 @@
       }).withFailureHandler(function(error) {
         alert('Error al eliminar la cuenta: ' + String(error && error.message || error || 'error desconocido'));
       }).adminEliminarCuenta(_authSesionActual.token, target);
+    }
+
+    function _adminCerrarSesionUsuario(username) {
+      const target = String(username || '').trim();
+      const esAdmin = !!(_authSesionActual && _authSesionActual.logueado && _authSesionActual.token && (String(_authSesionActual.rol || '').toUpperCase() === 'ADMINISTRADOR' || _authSesionActual.permisos && _authSesionActual.permisos.panel_admin === true));
+      if (!esAdmin) { alert('Esta acción solo está disponible en el Panel de Administrador.'); return; }
+      if (!target || target.toLocaleLowerCase() === String(_authSesionActual.username || '').trim().toLocaleLowerCase()) { alert('No puedes cerrar tu propia sesión desde esta acción.'); return; }
+      if (!window.confirm('¿Seguro que deseas cerrar la sesión de @' + target + '? Se le pedirá iniciar sesión de nuevo.')) return;
+      google.script.run.withSuccessHandler(function(result) {
+        if (!result || !result.ok) { alert('No se pudo cerrar la sesión: ' + String(result && result.error || 'error desconocido')); return; }
+        alert(result.mensaje || ('Sesión de @' + target + ' cerrada.'));
+        if (_adminTabActual === 'perm') _adminListarPermisos();
+        else _adminListarUsuarios();
+      }).withFailureHandler(function(error) {
+        alert('Error al cerrar la sesión: ' + String(error && error.message || error || 'error desconocido'));
+      }).adminCerrarSesionUsuario(_authSesionActual.token, target);
     }
 
     function _abrirLoginModalDesdeBloqueo() {
@@ -12029,7 +12063,7 @@
         }
 
         function nombreAccion(tipo) {
-          const labels = { CAMBIO_ESTADO:'Cambio de estado', EDITAR_CAMPO:'Edición de campo', CREAR_REGISTRO_OPA:'Creación de OPA', ADJUNTAR_IMAGENES:'Adjuntar fotos del producto', ADJUNTAR_FOTOS_GUIA_ENVIO:'Adjuntar fotos de guía', LOGIN_OK:'Inicio de sesión', LOGIN_FALLIDO:'Inicio fallido', CAMBIO_PERMISOS:'Cambio de permisos', RESTABLECER_CONTRASENA:'Restablecer contraseña', ASIGNAR_ACTIVIDADES:'Asignación de actividades', REGISTRO_USUARIO:'Registro de usuario', ELIMINAR_REGISTRO_OPA:'Eliminación de OPA', ELIMINAR_OPA:'Eliminación de OPA', ELIMINAR_CUENTA:'Eliminación de cuenta' };
+          const labels = { CAMBIO_ESTADO:'Cambio de estado', EDITAR_CAMPO:'Edición de campo', CREAR_REGISTRO_OPA:'Creación de OPA', ADJUNTAR_IMAGENES:'Adjuntar fotos del producto', ADJUNTAR_FOTOS_GUIA_ENVIO:'Adjuntar fotos de guía', LOGIN_OK:'Inicio de sesión', LOGIN_FALLIDO:'Inicio fallido', CAMBIO_PERMISOS:'Cambio de permisos', RESTABLECER_CONTRASENA:'Restablecer contraseña', ASIGNAR_ACTIVIDADES:'Asignación de actividades', REGISTRO_USUARIO:'Registro de usuario', ELIMINAR_REGISTRO_OPA:'Eliminación de OPA', ELIMINAR_OPA:'Eliminación de OPA', ELIMINAR_CUENTA:'Eliminación de cuenta', CERRAR_SESION_USUARIO:'Cierre de sesión por administrador' };
           const key = String(tipo || '').toUpperCase();
           return labels[key] || key.toLowerCase().replace(/_/g,' ').replace(/\b\w/g,function(c){return c.toUpperCase();});
         }

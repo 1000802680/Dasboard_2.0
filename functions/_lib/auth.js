@@ -201,13 +201,14 @@ function normalizeUser(row) {
 }
 
 function parsePermissions(raw, role) {
-  const defaults = { ...DEFAULT_PERMISSIONS, panel_admin: String(role || "").toUpperCase() === "ADMINISTRADOR" };
+  const defaults = { ...DEFAULT_PERMISSIONS, panel_admin: String(role || "").toUpperCase() === "ADMINISTRADOR", sessionVersion: 0 };
   try {
     const obj = typeof raw === "string" ? JSON.parse(raw || "{}") : raw;
     return {
       ...Object.fromEntries(Object.keys(defaults).map((key) => [key, typeof obj?.[key] === "boolean" ? obj[key] : defaults[key]])),
       asignaciones: normalizeAssignments(obj?.asignaciones),
       empresa: ["Primavera", "Conceptos Gráficos"].includes(String(obj?.empresa || "")) ? String(obj.empresa) : "",
+      sessionVersion: Number.isSafeInteger(Number(obj?.sessionVersion)) && Number(obj?.sessionVersion) >= 0 ? Number(obj.sessionVersion) : 0,
     };
   } catch { return defaults; }
 }
@@ -245,7 +246,7 @@ async function hmac(value, env) {
 }
 
 async function makeSession(user, env) {
-  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify({ sub: user.id, pwdv: user.salt, iat: Date.now(), exp: Date.now() + SESSION_LIFETIME_MS })));
+  const payload = toBase64Url(new TextEncoder().encode(JSON.stringify({ sub: user.id, pwdv: user.salt, sv: Number(user.permisos?.sessionVersion || 0), iat: Date.now(), exp: Date.now() + SESSION_LIFETIME_MS })));
   const signature = toBase64Url(await hmac(payload, env));
   return `${payload}.${signature}`;
 }
@@ -266,12 +267,14 @@ async function authenticatedUser(token, env) {
   const now = Date.now();
   const userCache = globalThis.__dashboardAuthUserCache || (globalThis.__dashboardAuthUserCache = new Map());
   const cachedUser = userCache.get(cacheKey);
-  if (cachedUser && cachedUser.expiresAt > now) return claims.pwdv !== cachedUser.user.salt ? null : cachedUser.user;
+  if (cachedUser && cachedUser.expiresAt > now) {
+    return claims.pwdv !== cachedUser.user.salt || Number(claims.sv || 0) !== Number(cachedUser.user.permisos?.sessionVersion || 0) ? null : cachedUser.user;
+  }
   const rows = await authUsersRows(env);
   const row = rows.find((item) => String(item.ID_USUARIO || item._id || "") === String(claims.sub));
   if (!row) return null;
   const user = normalizeUser(row);
-  if (claims.pwdv !== user.salt) return null;
+  if (claims.pwdv !== user.salt || Number(claims.sv || 0) !== Number(user.permisos?.sessionVersion || 0)) return null;
   userCache.set(cacheKey, { user, expiresAt: now + AUTH_USER_CACHE_TTL_MS });
   if (userCache.size > 500) {
     for (const [key, entry] of userCache) {
@@ -436,6 +439,7 @@ export async function handleAuthRequest(functionName, args, env) {
         ...Object.fromEntries(Object.keys(defaults).map((key) => [key, typeof input[key] === "boolean" ? input[key] : defaults[key]])),
         asignaciones: normalizeAssignments(parsePermissions(row.PERMISOS_JSON, role).asignaciones),
         empresa: parsePermissions(row.PERMISOS_JSON, role).empresa,
+        sessionVersion: parsePermissions(row.PERMISOS_JSON, role).sessionVersion,
       };
       if (role === "ADMINISTRADOR") permissions.panel_admin = true;
       await requestTable(env, USERS_TABLE, { method: "PUT", updates: [{ row_id: row._id, row: { PERMISOS_JSON: JSON.stringify(permissions) } }] });
@@ -459,6 +463,24 @@ export async function handleAuthRequest(functionName, args, env) {
       invalidateAuthUsersRowsCache(env);
       await addAudit(env, { username: admin.username, role: admin.rol, action: "ELIMINAR_CUENTA", detail: { usuario_objetivo: row.USERNAME, rol_eliminado: row.ROL } });
       return { ok: true, username: String(row.USERNAME), mensaje: `La cuenta @${row.USERNAME} fue eliminada.` };
+    }
+    case "adminCerrarSesionUsuario": {
+      const admin = await requireAdmin(args[0], env);
+      if (admin.error) return { ok: false, error: admin.error };
+      const target = String(args[1] || "").trim().toLocaleLowerCase();
+      if (!target) return { ok: false, error: "Selecciona una cuenta válida." };
+      if (target === String(admin.username || "").trim().toLocaleLowerCase()) return { ok: false, error: "No puedes cerrar tu propia sesión desde esta acción." };
+      const users = await authUsersRows(env);
+      const row = users.find((item) => String(item.USERNAME || "").trim().toLocaleLowerCase() === target);
+      if (!row) return { ok: false, error: "La cuenta ya no existe." };
+      if (!row._id) return { ok: false, error: "SeaTable no devolvió el identificador de la cuenta." };
+      const role = String(row.ROL || "USUARIO").toUpperCase();
+      const permissions = parsePermissions(row.PERMISOS_JSON, role);
+      permissions.sessionVersion = Number(permissions.sessionVersion || 0) + 1;
+      await requestTable(env, USERS_TABLE, { method: "PUT", updates: [{ row_id: row._id, row: { PERMISOS_JSON: JSON.stringify(permissions) } }] });
+      invalidateAuthUsersRowsCache(env);
+      await addAudit(env, { username: admin.username, role: admin.rol, action: "CERRAR_SESION_USUARIO", detail: { usuario_objetivo: row.USERNAME } });
+      return { ok: true, username: String(row.USERNAME), mensaje: `La sesión de @${row.USERNAME} se cerró. Se le pedirá iniciar sesión de nuevo.` };
     }
     case "adminRestablecerContrasena": {
       const admin = await requireAdmin(args[0], env);
