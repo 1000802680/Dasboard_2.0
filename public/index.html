@@ -6517,7 +6517,7 @@
         const estado = '<span data-opa-field="' + escapeAttr(dataId + ':E') + '" style="display:inline-flex;padding:4px 9px;border-radius:999px;background:' + color.bg + ';color:' + color.fg + ';border:1px solid ' + color.bd + ';font-size:11px;font-weight:800;">' + escapeHTML(row.E || 'Sin estado') + '</span>' +
           (puedeEditarFila ? '<button type="button" title="Cambiar estado" onclick="_ceAbrir(\'' + escapeAttr(dataId) + '\')" style="margin-left:5px;border:1px solid #bfdbfe;border-radius:50%;background:#eff6ff;width:22px;height:22px;cursor:pointer;">✏️</button>' : '');
         return '<tr class="registro-base-row" aria-selected="false" onclick="_seleccionarFilaRegistroBase(this,event)" title="Haz clic para resaltar esta fila">' +
-          '<td style="min-width:175px;padding:10px;border-bottom:1px solid #e2e8f0;font-weight:900;color:#1e40af;"><span data-opa-field="' + escapeAttr(dataId + ':O') + '">' + escapeHTML(row.O || '—') + '</span>' + lapiz('O','Número OPA','#️⃣') + '<button type="button" data-opa-number="' + escapeAttr(row.O || '') + '" onclick="_copiarOPADesdeBoton(event,this)" title="Copiar número OPA" aria-label="Copiar número OPA" style="display:inline-flex;align-items:center;justify-content:center;margin-left:5px;width:28px;height:28px;border:1px solid #bfdbfe;border-radius:50%;background:#eff6ff;color:#1d4ed8;cursor:pointer;vertical-align:middle;box-shadow:0 1px 2px rgba(30,64,175,.08);"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h3"/></svg></button>' + (puedeEliminarOPA && !filaPendienteConfirmacion ? '<button type="button" data-opa-number="' + escapeAttr(row.O || '') + '" onclick="_registrosEliminarOPA(event,this)" title="Eliminar definitivamente esta OPA (solo administrador)" aria-label="Eliminar OPA ' + escapeAttr(row.O || '') + '" style="display:inline-flex;align-items:center;justify-content:center;margin-left:5px;width:28px;height:28px;border:1px solid #fecaca;border-radius:50%;background:#fff1f2;color:#b91c1c;cursor:pointer;vertical-align:middle;font-size:14px;font-weight:900;box-shadow:0 1px 2px rgba(185,28,28,.10);">×</button>' : '') + '</td>' +
+          '<td style="min-width:175px;padding:10px;border-bottom:1px solid #e2e8f0;font-weight:900;color:#1e40af;"><span data-opa-field="' + escapeAttr(dataId + ':O') + '">' + escapeHTML(row.O || '—') + '</span>' + lapiz('O','Número OPA','#️⃣') + '<button type="button" data-opa-number="' + escapeAttr(row.O || '') + '" onclick="_copiarOPADesdeBoton(event,this)" title="Copiar número OPA" aria-label="Copiar número OPA" style="display:inline-flex;align-items:center;justify-content:center;margin-left:5px;width:28px;height:28px;border:1px solid #bfdbfe;border-radius:50%;background:#eff6ff;color:#1d4ed8;cursor:pointer;vertical-align:middle;box-shadow:0 1px 2px rgba(30,64,175,.08);"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h3"/></svg></button>' + (puedeEliminarOPA && !filaPendienteConfirmacion && row.O && row.P && row.M && row.H && row._id ? '<button type="button" data-opa-number="' + escapeAttr(row.O) + '" data-opa-project="' + escapeAttr(row.P) + '" data-opa-brand="' + escapeAttr(row.M) + '" data-opa-table="' + escapeAttr(row.H) + '" data-opa-row-id="' + escapeAttr(row._id) + '" onclick="_registrosEliminarOPA(event,this)" title="Eliminar solo esta fila de OPA, proyecto y marca" aria-label="Eliminar fila de OPA ' + escapeAttr(row.O) + '" style="display:inline-flex;align-items:center;justify-content:center;margin-left:5px;width:28px;height:28px;border:1px solid #fecaca;border-radius:50%;background:#fff1f2;color:#b91c1c;cursor:pointer;vertical-align:middle;font-size:14px;font-weight:900;box-shadow:0 1px 2px rgba(185,28,28,.10);">×</button>' : '') + '</td>' +
           '<td style="min-width:170px;padding:10px;border-bottom:1px solid #e2e8f0;"><span data-opa-field="' + escapeAttr(dataId + ':P') + '">' + escapeHTML(row.P || '—') + '</span>' + lapiz('P','Proyecto','📁') + '</td>' +
           '<td style="min-width:170px;padding:10px;border-bottom:1px solid #e2e8f0;"><span data-opa-field="' + escapeAttr(dataId + ':T') + '">' + escapeHTML(row.T || '—') + '</span>' + lapiz('T','Tipo de producto','🏷️') + '</td>' +
           '<td style="min-width:190px;padding:10px;border-bottom:1px solid #e2e8f0;"><span data-opa-field="' + escapeAttr(dataId + ':TE') + '">' + escapeHTML(row.TE || '—') + '</span>' + lapiz('TE','Tipo de producto específico','🔎') + '</td>' +
@@ -6552,8 +6552,15 @@
         return;
       }
       const numeroOPA = String(button && button.dataset && button.dataset.opaNumber || '').trim();
-      if (!numeroOPA) return;
-      const confirmado = window.confirm('¿Seguro que deseas eliminar definitivamente la OPA ' + numeroOPA + '? Se borrarán de SeaTable todos los registros con ese número y desaparecerá del Dashboard, la copia compartida y Registro de base. Esta acción no se puede deshacer.');
+      const selector = {
+        numeroOPA: numeroOPA,
+        proyecto: String(button && button.dataset && button.dataset.opaProject || '').trim(),
+        marca: String(button && button.dataset && button.dataset.opaBrand || '').trim(),
+        hoja: String(button && button.dataset && button.dataset.opaTable || '').trim(),
+        rowId: String(button && button.dataset && button.dataset.opaRowId || '').trim()
+      };
+      if (!selector.numeroOPA || !selector.proyecto || !selector.marca || !selector.hoja || !selector.rowId) return;
+      const confirmado = window.confirm('¿Seguro que deseas eliminar definitivamente solo esta fila?\n\nOPA: ' + selector.numeroOPA + '\nProyecto: ' + selector.proyecto + '\nMarca: ' + selector.marca + '\n\nLas demás filas con el mismo número de OPA no se eliminarán. Esta acción no se puede deshacer.');
       if (!confirmado) return;
       if (typeof google === 'undefined' || !google.script || !google.script.run) {
         alert('No se pudo conectar con el servidor. La OPA no se eliminó.');
@@ -6569,33 +6576,26 @@
           }
           const claveOPA = numeroOPA.toLocaleLowerCase();
           datos = (Array.isArray(datos) ? datos : []).filter(function(row) {
-            return String(row && row.O || '').trim().toLocaleLowerCase() !== claveOPA;
+            return !(String(row && row.H || '').trim() === selector.hoja && String(row && row._id || '').trim() === selector.rowId);
           });
-          try { window._busqOpaCache = {}; } catch(_) {}
-          try { _opaResultadosActuales = []; } catch(_) {}
-          try {
-            const inputOPA = document.getElementById('inp-busca-opa');
-            if (inputOPA && String(inputOPA.value || '').trim().toLocaleLowerCase() === claveOPA) {
-              const resultadosWrap = document.getElementById('busca-resultados-wrap');
-              const totalBadge = document.getElementById('badge-busca-total');
-              if (resultadosWrap) resultadosWrap.style.display = 'none';
-              if (totalBadge) totalBadge.textContent = '0 resultados';
-              _buscarOPA_setStatus('🗑️ La OPA ' + escapeHTML(numeroOPA) + ' fue eliminada.', 'info');
-            }
-          } catch(_) {}
+          try { _opaResultadosActuales = (Array.isArray(_opaResultadosActuales) ? _opaResultadosActuales : []).filter(function(row) { return !(String(row && row.hoja || '').trim() === selector.hoja && String(row && row.rowId || '').trim() === selector.rowId); }); } catch(_) {}
           paginaRegistrosBase = 1;
           _guardarCacheDashboard({ _ts:Date.now(), registros:datos });
           _invalidateMemo();
           procesarDatos();
           actualizarDashboard();
           _registrosProgramarRender();
+          try {
+            const inputOPA = document.getElementById('inp-busca-opa');
+            if (inputOPA && String(inputOPA.value || '').trim().toLocaleLowerCase() === claveOPA) _buscarOPA();
+          } catch(_) {}
           alert(result.mensaje || ('La OPA ' + numeroOPA + ' se eliminó definitivamente.'));
         })
         .withFailureHandler(function(error) {
           if (button) { button.disabled = false; button.textContent = '×'; }
           alert('No se pudo eliminar la OPA: ' + String(error && error.message || error || 'error desconocido'));
         })
-        .eliminarOPA(user.token, numeroOPA);
+        .eliminarOPA(user.token, selector);
     }
 
     function _registrosClaveImagen(row) { return String(row.H || '') + '::' + String(row._id || ''); }

@@ -1241,15 +1241,26 @@ async function publishDeletedDashboardRecords(env, deletedRows, deletedOPA = "",
   await scheduleDurableDashboardSnapshot(context, env, updated);
 }
 
-export async function deleteDashboardOPA(env, records, numeroOPA, context = null) {
+export async function deleteDashboardOPA(env, records, selector, context = null) {
   assertConfig(env);
-  const opa = String(numeroOPA || "").trim();
+  const opa = String(selector?.numeroOPA || "").trim();
+  const project = String(selector?.proyecto || "").trim();
+  const brand = String(selector?.marca || "").trim();
+  const table = String(selector?.hoja || "").trim();
+  const rowId = String(selector?.rowId || "").trim();
+  if (!opa || !project || !brand || !table || !rowId) {
+    throw new Error("Faltan el número de OPA, el proyecto, la marca o el identificador de la fila seleccionada.");
+  }
   const matchingRows = (Array.isArray(records) ? records : []).filter((record) =>
-    String(record?.O || "").trim().toLocaleLowerCase() === opa.toLocaleLowerCase()
+    String(record?.O || "").trim().toLocaleLowerCase() === opa.toLocaleLowerCase() &&
+    normalizeHeader(record?.P) === normalizeHeader(project) &&
+    normalizeHeader(record?.M) === normalizeHeader(brand) &&
+    String(record?.H || "").trim() === table && String(record?._id || "").trim() === rowId
   );
-  if (!opa || !matchingRows.length) throw new Error(`No se encontraron filas actuales para la OPA ${opa}.`);
-  if (matchingRows.some((record) => !String(record?.H || "").trim() || !String(record?._id || "").trim())) {
-    throw new Error("SeaTable no entregó el identificador de todas las filas; no se eliminó ninguna para evitar dejar la OPA incompleta.");
+  if (matchingRows.length !== 1) {
+    throw new Error(matchingRows.length
+      ? "La selección no identifica una sola fila. Actualiza la tabla y vuelve a intentar."
+      : `La fila seleccionada de la OPA ${opa} cambió o ya no existe. Actualiza la tabla y vuelve a intentar.`);
   }
   const exactRows = matchingRows;
 
@@ -1284,8 +1295,8 @@ export async function deleteDashboardOPA(env, records, numeroOPA, context = null
       }
       for (const rowId of rowIds) successfullyDeleted.push({ tableName, rowId });
     }
-    await publishDeletedDashboardRecords(env, successfullyDeleted, opa, context);
-    return { numeroOPA: opa, registrosEliminados: successfullyDeleted.length, hojas: [...grouped.keys()] };
+    await publishDeletedDashboardRecords(env, successfullyDeleted, "", context);
+    return { numeroOPA: opa, proyecto: project, marca: brand, registrosEliminados: successfullyDeleted.length, hojas: [...grouped.keys()] };
   } catch (error) {
     if (successfullyDeleted.length) {
       try { await publishDeletedDashboardRecords(env, successfullyDeleted, "", context); }

@@ -126,27 +126,43 @@ export async function onRequestPost(context) {
         break;
       }
       case "eliminarOPA": {
-        const [sessionToken, rawOPA] = args;
+        const [sessionToken, selectorInput] = args;
         const user = await getAuthenticatedUser(sessionToken, env);
         if (!user) return Response.json({ ok: false, error: "Inicia sesión como administrador para eliminar una OPA." }, { status: 401, headers: { "Cache-Control": "no-store" } });
         if (String(user.rol || "").toUpperCase() !== "ADMINISTRADOR") {
           return Response.json({ ok: false, error: "Solo un usuario con rol Administrador puede eliminar OPAs." }, { status: 403, headers: { "Cache-Control": "no-store" } });
         }
-        const numeroOPA = String(rawOPA || "").trim();
-        if (numeroOPA.length < 2) return Response.json({ ok: false, error: "El número de OPA no es válido." }, { status: 400, headers: { "Cache-Control": "no-store" } });
-        // Buscar de nuevo en SeaTable evita borrar usando una copia vieja y
-        // reúne todas las filas exactas de ese número en todas las hojas.
-        const filasActuales = await searchDashboardRecordsByOPA(env, numeroOPA);
-        if (!filasActuales.length) return Response.json({ ok: false, error: `No se encontró la OPA ${numeroOPA} en SeaTable.` }, { status: 404, headers: { "Cache-Control": "no-store" } });
-        const eliminado = await deleteDashboardOPA(env, filasActuales, numeroOPA, context);
+        const selector = {
+          numeroOPA: String(selectorInput?.numeroOPA || "").trim(),
+          proyecto: String(selectorInput?.proyecto || "").trim(),
+          marca: String(selectorInput?.marca || "").trim(),
+          hoja: String(selectorInput?.hoja || "").trim(),
+          rowId: String(selectorInput?.rowId || "").trim(),
+        };
+        if (selector.numeroOPA.length < 2 || !selector.proyecto || !selector.marca || !selector.hoja || !selector.rowId) {
+          return Response.json({ ok: false, error: "No se recibieron los datos completos de la fila seleccionada." }, { status: 400, headers: { "Cache-Control": "no-store" } });
+        }
+        // Relee SeaTable y valida la identidad completa de la selección. El
+        // número, proyecto, marca, hoja e ID deben apuntar a una sola fila.
+        const filasActuales = await searchDashboardRecordsByOPA(env, selector.numeroOPA);
+        const filaSeleccionada = filasActuales.filter((row) =>
+          String(row.O || "").trim().toLocaleLowerCase() === selector.numeroOPA.toLocaleLowerCase() &&
+          normalizeHeader(row.P) === normalizeHeader(selector.proyecto) &&
+          normalizeHeader(row.M) === normalizeHeader(selector.marca) &&
+          String(row.H || "").trim() === selector.hoja && String(row._id || "").trim() === selector.rowId
+        );
+        if (filaSeleccionada.length !== 1) {
+          return Response.json({ ok: false, error: "La fila seleccionada ya cambió o no coincide con OPA, proyecto y marca. Actualiza la tabla y vuelve a intentar; no se eliminó nada." }, { status: 409, headers: { "Cache-Control": "no-store" } });
+        }
+        const eliminado = await deleteDashboardOPA(env, filaSeleccionada, selector, context);
         try {
           await scheduleBusinessAudit(context, env, {
             username: user.username, role: user.rol, action: "ELIMINAR_OPA",
-            detail: { registrosEliminados: eliminado.registrosEliminados, hojas: eliminado.hojas, eliminacionPermanente: true },
-            opa: eliminado.numeroOPA, table: eliminado.hojas.join(", "), row: "",
+            detail: { registrosEliminados: eliminado.registrosEliminados, proyecto: eliminado.proyecto, marca: eliminado.marca, eliminacionPermanente: true },
+            opa: eliminado.numeroOPA, table: eliminado.hojas.join(", "), row: selector.rowId,
           });
         } catch (auditError) { console.warn("La OPA fue eliminada, pero no se pudo guardar el evento de auditoría:", auditError?.message || auditError); }
-        value = { ok: true, ...eliminado, mensaje: `La OPA ${numeroOPA} y sus ${eliminado.registrosEliminados} registro(s) se eliminaron definitivamente.` };
+        value = { ok: true, ...eliminado, mensaje: `Se eliminó únicamente la fila seleccionada: OPA ${eliminado.numeroOPA}, proyecto ${eliminado.proyecto}, marca ${eliminado.marca}.` };
         break;
       }
       case "getOPAImagesForRows": {
