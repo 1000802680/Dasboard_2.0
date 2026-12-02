@@ -1133,23 +1133,18 @@ export async function updateDashboardRow(env, tableName, rowId, values, context 
     const detail = String(body.error_msg || body.error || body.detail || body.message || "").trim().slice(0, 240);
     throw new Error(`SeaTable no guardó los cambios en ${tableName} (HTTP ${response.status}). Verifica que SEATABLE_API_TOKEN tenga permiso de lectura y escritura.${detail ? ` ${detail}` : ""}`);
   }
-  // Publica la fila editada en el snapshot compartido antes de confirmar la
-  // escritura. Dejar esta operación únicamente en waitUntil permitía que la
-  // respuesta de Pages terminara correctamente mientras otros clientes seguían
-  // leyendo el estado anterior de la copia.
+  // No reconstruir ni serializar la copia completa dentro de la solicitud de
+  // escritura: con miles de filas eso puede agotar el CPU de Pages y devolver
+  // 503 aunque SeaTable ya haya guardado el cambio. Marcamos la copia obsoleta;
+  // el sondeo incremental lee la fila actualizada de SeaTable y publica una
+  // nueva revisión para todos los clientes.
   await setDashboardMutationPending(env, true);
   try {
-    const published = await publishUpdatedDashboardRecord(env, tableName, rowId, canonicalValues, context);
-    if (!published) {
-      // Si la fila no estaba en el snapshot (copia incompleta o fría), reconstruye
-      // una sola vez desde la fuente para que el cambio confirmado no quede oculto.
-      await loadDashboardRecords(env, { forceRefresh: true });
-      const publishedAfterRefresh = await publishUpdatedDashboardRecord(env, tableName, rowId, canonicalValues, context);
-      if (!publishedAfterRefresh) await invalidateDashboardSnapshot(env);
-    }
-  } catch (error) {
-    console.warn("No se pudo propagar el cambio a la copia del dashboard:", error?.message || error);
     await invalidateDashboardSnapshot(env);
+  } catch (error) {
+    // La escritura en SeaTable ya fue confirmada. Una falla al invalidar la
+    // caché no debe convertir ese guardado correcto en un error para el usuario.
+    console.warn("No se pudo marcar obsoleta la copia del dashboard:", error?.message || error);
   } finally {
     await setDashboardMutationPending(env, false);
   }
