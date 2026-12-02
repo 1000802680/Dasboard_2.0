@@ -157,6 +157,14 @@
       background: #ed1c24;
     }
 
+    /* El archivo de CG es cuadrado; recortar el margen vertical para que su
+       bloque azul ocupe el mismo rectángulo visible que el logo Primavera. */
+    .header-logo-img.conceptos-logo,
+    .header-logo-img.conceptos-logo:hover {
+      object-fit: cover;
+      object-position: center;
+    }
+
     .header-logo {
       width: 52px;
       height: 52px;
