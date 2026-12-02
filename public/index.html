@@ -1709,6 +1709,63 @@
     #registros-base-body .registro-foto-thumb img { transition: transform .16s ease, box-shadow .16s ease; }
     #registros-base-body .registro-foto-thumb:hover img { transform: scale(1.06); box-shadow: 0 4px 12px rgba(15,23,42,.18); }
 
+    /* Registros de base: cabecera y filtros con más color y separación visual. */
+    #tab-registros > section > div:first-child {
+      padding:16px 18px; border:1px solid #d9e5f5; border-radius:18px;
+      background:linear-gradient(115deg,#fff 0%,#f3f7ff 58%,#effcff 100%);
+      box-shadow:0 7px 20px rgba(30,64,175,.065);
+    }
+    #tab-registros h2 {
+      color:#1e40af !important;
+      background:linear-gradient(90deg,#1e40af 0%,#4f46e5 58%,#0891b2 100%);
+      -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+    }
+    #tab-registros #registros-contador {
+      border-color:#c7d7ff; background:linear-gradient(135deg,#eef2ff,#ecfeff);
+      color:#3343b5; box-shadow:0 3px 10px rgba(79,70,229,.08);
+    }
+    #tab-registros .panel {
+      border:1px solid #d4e0f0 !important; border-radius:18px !important;
+      box-shadow:0 9px 26px rgba(15,23,42,.075) !important;
+    }
+    #registros-base-table thead tr:first-child th {
+      color:#233c68; border-bottom-color:#d3def0;
+      background:linear-gradient(180deg,#eaf1ff 0%,#f4f7ff 100%);
+    }
+    #registros-base-table thead tr:first-child th:nth-child(3n+2) {
+      background:linear-gradient(180deg,#e6f8ff 0%,#f1fbff 100%);
+      color:#075985;
+    }
+    #registros-base-table thead tr:first-child th:nth-child(3n) {
+      background:linear-gradient(180deg,#f0edff 0%,#f8f6ff 100%);
+      color:#5b21b6;
+    }
+    #registros-base-table thead tr:first-child th:nth-child(8) {
+      background:linear-gradient(180deg,#e8f8ef 0%,#f2fcf5 100%);
+      color:#166534;
+    }
+    #registros-base-table thead tr:first-child th:nth-child(9) {
+      background:linear-gradient(180deg,#fff4df 0%,#fffbf2 100%);
+      color:#92400e;
+    }
+    #registros-base-table thead tr.registro-filtros th {
+      background:#f7faff; border-bottom-color:#d8e3f2;
+    }
+    #registros-base-table .registro-col-filter {
+      min-height:36px; border-color:#cbd9ee; border-radius:10px;
+      background:linear-gradient(180deg,#fff,#fbfdff); transition:border-color .16s ease,box-shadow .16s ease,background .16s ease;
+    }
+    #registros-base-table .registro-col-filter:hover { border-color:#91aee0; }
+    #registros-base-table .registro-col-filter:focus {
+      border-color:#4f6fe8; background:#fff;
+      box-shadow:0 0 0 3px rgba(79,70,229,.12);
+    }
+    #registros-base-body .registro-base-row:nth-child(odd) td { background:#fff; }
+    #registros-base-body .registro-base-row:nth-child(even) td { background:#f6f9ff; }
+    #registros-base-body .registro-base-row:hover td { background:#eaf3ff !important; }
+    #registros-base-body .registro-base-row.registro-base-seleccionado td { background:#e2ecff !important; }
+    #registros-base-body .registro-base-row.registro-base-seleccionado td:first-child { box-shadow:inset 4px 0 #4f46e5,1px 0 #cbd5e1; }
+
     .estado-chip-head {
       display: grid;
       grid-template-columns: auto auto 1fr auto;
