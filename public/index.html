@@ -12351,6 +12351,59 @@
       return { ok:true, resultados:resultados, desdeCopiaLocal:true };
     };
 
+    function _buscarOPASincronizarDatosLocales(resultados) {
+      try {
+        if (!Array.isArray(datos) || !Array.isArray(resultados)) return false;
+        let huboCambios = false;
+        const camposDirectos = {
+          O:'numeroOPA', P:'proyecto', T:'tipoProducto', TE:'tipoProductoEspecifico',
+          TR:'territorio', PJ:'personaje', SO:'subOpa', E:'estadoPlataforma'
+        };
+        const camposFechas = ['F','F1','F2','F3','F4','F5','F6','F7','F8','FM'];
+        resultados.forEach(function(resultado) {
+          const fuente = resultado && resultado.todasLasFechas || {};
+          const hoja = String(resultado && resultado.hoja || fuente.H || '');
+          const rowId = String(resultado && resultado.rowId || fuente._id || '');
+          let fila = rowId ? datos.find(function(item) {
+            return String(item && item.H || '') === hoja && String(item && item._id || '') === rowId;
+          }) : null;
+          if (!fila) return;
+          Object.keys(camposDirectos).forEach(function(campo) {
+            const nombre = camposDirectos[campo];
+            const value = campo === 'E' ? resultado.estadoPlataforma : resultado[nombre];
+            if (value == null) return;
+            const texto = String(value);
+            if (String(fila[campo] == null ? '' : fila[campo]) !== texto) {
+              fila[campo] = texto;
+              huboCambios = true;
+            }
+          });
+          camposFechas.forEach(function(campo) {
+            const fechas = resultado.fechas || {};
+            if (!Object.prototype.hasOwnProperty.call(fechas, campo)) return;
+            const texto = String(fechas[campo] == null ? '' : fechas[campo]);
+            if (String(fila[campo] == null ? '' : fila[campo]) !== texto) {
+              fila[campo] = texto;
+              huboCambios = true;
+            }
+          });
+          if (fuente._mtime && String(fila._mtime || '') !== String(fuente._mtime)) {
+            fila._mtime = fuente._mtime;
+            huboCambios = true;
+          }
+        });
+        if (!huboCambios) return false;
+        _guardarCacheDashboard({ _ts:Date.now(), registros:datos });
+        _invalidateMemo();
+        procesarDatos();
+        actualizarDashboard();
+        return true;
+      } catch(error) {
+        try { console.warn('No se pudo alinear la copia local con la búsqueda OPA:', error && error.message || error); } catch(_) {}
+        return false;
+      }
+    }
+
     function _buscarOPA() {
       try {
         const inp = document.getElementById('inp-busca-opa');
@@ -12391,6 +12444,7 @@
                 return;
               }
               const resultados = r.resultados || [];
+              _buscarOPASincronizarDatosLocales(resultados);
               _opaResultadosActuales = resultados;
               _opaSetVistaPreviaDisponible(resultados.length > 0);
               const totalResultados = resultados.length.toLocaleString ? resultados.length.toLocaleString('es') : String(resultados.length);

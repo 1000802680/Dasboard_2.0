@@ -1,4 +1,4 @@
-import { createDashboardRow, discoverTableNames, getDashboardColumnName, getDashboardColumnType, getDashboardFileDownloadLink, getDashboardRow, getDashboardSnapshotStatus, loadDashboardRecords, refreshForNewTables, requestDashboardRefresh, searchDashboardRecordsByOPA, updateDashboardRow } from "../_lib/seatable.js";
+import { createDashboardRow, discoverTableNames, getDashboardColumnName, getDashboardColumnType, getDashboardFileDownloadLink, getDashboardRow, getDashboardSnapshotStatus, loadDashboardRecords, reconcileDashboardAfterOPASearch, refreshForNewTables, requestDashboardRefresh, searchDashboardRecordsByOPA, updateDashboardRow } from "../_lib/seatable.js";
 import { getAuthenticatedUser, recordBusinessAudit } from "../_lib/auth.js";
 
 const ESTADOS = [
@@ -95,6 +95,13 @@ export async function onRequestPost(context) {
         if (query.length < 2) value = { ok: false, error: "Ingresa al menos 2 caracteres para buscar." };
         else {
           const resultados = await searchDashboardRecordsByOPA(env, query);
+          // La búsqueda es la lectura puntual más fresca de la fila; úsala para
+          // reparar el cursor de esa hoja y compartir el delta sin una lectura
+          // completa de todas las filas.
+          if (resultados.length) {
+            try { await reconcileDashboardAfterOPASearch(env, resultados, context); }
+            catch (error) { console.warn("No se pudo reconciliar la copia desde la búsqueda OPA:", error?.message || error); }
+          }
           value = {
             ok: true,
             resultados: await Promise.all(resultados.map(async (r) => ({

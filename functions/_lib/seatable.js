@@ -1030,6 +1030,52 @@ async function readChangedSeaTableRows(env, tableNames, checkedAtByTable, defaul
   return results;
 }
 
+// Una búsqueda de OPA consulta la fila directamente en SeaTable. Si el cursor
+// incremental de esa hoja quedó por delante del _mtime de la fila, retrocede
+// solo esa hoja y publica el delta en segundo plano para que las demás vistas
+// reciban el mismo dato sin volver a leer toda la base.
+export async function reconcileDashboardAfterOPASearch(env, records, context = null) {
+  const cache = getSharedDashboardCache(env);
+  if (!cache || !Array.isArray(records) || !records.length) return false;
+  const stateRequest = dashboardCacheRequest(env, "incremental-state-v2");
+  const stateResponse = await cache.match(stateRequest);
+  const state = stateResponse ? await stateResponse.json().catch(() => ({})) : {};
+  const checkedAtByTable = { ...(state.checkedAtByTable || {}) };
+  let rewound = false;
+  for (const record of records) {
+    const tableName = String(record?.H || "").trim();
+    if (!tableName) continue;
+    const rawMtime = record?._mtime || record?._ctime || "";
+    const numericMtime = Number(rawMtime);
+    const modifiedAt = Number.isFinite(numericMtime) && numericMtime > 0
+      ? (numericMtime < 100_000_000_000 ? numericMtime * 1000 : numericMtime)
+      : Date.parse(String(rawMtime));
+    if (!Number.isFinite(modifiedAt) || modifiedAt <= 0) continue;
+    const targetCursor = Math.max(0, modifiedAt - DASHBOARD_DELTA_OVERLAP_MS - 1_000);
+    const currentCursor = Number(checkedAtByTable[tableName] || 0);
+    if (!currentCursor || currentCursor > targetCursor) {
+      checkedAtByTable[tableName] = targetCursor;
+      rewound = true;
+    }
+  }
+  if (!rewound) return false;
+  await cache.put(stateRequest, new Response(JSON.stringify({
+    ...state,
+    checkedAt: Number(state.checkedAt || Date.now()),
+    checkedAtByTable,
+  }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" } }));
+
+  const refresh = () => refreshDashboardDelta(env, { force: true });
+  if (typeof context?.waitUntil === "function") {
+    context.waitUntil(refresh().catch((error) => {
+      console.warn("No se pudo publicar el delta detectado por búsqueda OPA:", error?.message || error);
+    }));
+  } else {
+    await refresh();
+  }
+  return true;
+}
+
 // Inicia una lectura manual sin volver a descargar el snapshot completo en la
 // solicitud del botón. El cliente conserva su copia visible y el checksum
 // detecta la nueva versión cuando termina el escaneo en segundo plano.
