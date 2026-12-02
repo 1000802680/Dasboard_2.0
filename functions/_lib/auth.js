@@ -349,9 +349,12 @@ export async function handleAuthRequest(functionName, args, env) {
     case "registerUser": {
       const p = args[0] || {};
       const username = String(p.username || "").trim();
+      const nombreCompleto = String(p.nombreCompleto || "").trim();
+      const correo = String(p.correo || "").trim();
       const passwordInput = String(p.hashPwd || "");
-      if (username.length < 3 || !passwordInput) return { ok: false, error: "Ingresa usuario (mínimo 3 caracteres) y contraseña." };
+      if (username.length < 3 || username.length > 80 || nombreCompleto.length < 2 || nombreCompleto.length > 160 || !correo || correo.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo) || !passwordInput) return { ok: false, error: "Completa usuario, nombre completo, correo válido y contraseña. Todos son obligatorios." };
       if (passwordInput.length < 20) return { ok: false, error: "Contraseña inválida. Intenta nuevamente." };
+      if (String(p.confirmHashPwd || "") !== passwordInput) return { ok: false, error: "La confirmación de contraseña no coincide." };
       if (await findUser(env, username)) return { ok: false, error: "Ese usuario ya existe." };
       const currentUsers = await authUsersRows(env);
       const adminExists = currentUsers.some((row) => String(row.ROL || "").toUpperCase() === "ADMINISTRADOR");
@@ -371,13 +374,13 @@ export async function handleAuthRequest(functionName, args, env) {
       if (!empresa || !["Primavera", "Conceptos Gráficos"].includes(empresa)) return { ok: false, error: "Selecciona una empresa válida." };
       const permissions = { ...DEFAULT_PERMISSIONS, cambiar_estado: role === "ADMINISTRADOR", panel_admin: role === "ADMINISTRADOR", empresa, aprobado: role === "ADMINISTRADOR" };
       await requestTable(env, USERS_TABLE, { method: "POST", rows: [{
-        ID_USUARIO: id, USERNAME: username, NOMBRE_COMPLETO: String(p.nombreCompleto || "").trim(),
+        ID_USUARIO: id, USERNAME: username, NOMBRE_COMPLETO: nombreCompleto,
         ROL: role, HASH_PWD: `pbkdf2-sha256:${ITERATIONS}:${hash}`, SALT: salt,
-        FECHA_REGISTRO_ISO: now, ULTIMO_ACCESO_ISO: "", CORREO: String(p.correo || "").trim(),
+        FECHA_REGISTRO_ISO: now, ULTIMO_ACCESO_ISO: "", CORREO: correo,
         PERMISOS_JSON: JSON.stringify(permissions),
       }] });
       await addAudit(env, { username, role, action: role === "ADMINISTRADOR" ? "REGISTRO_USUARIO" : "SOLICITUD_CUENTA" });
-      return { ok: true, rol: role, username, nombreCompleto: String(p.nombreCompleto || ""), permisos: permissions, esPrimerUsuario: role === "ADMINISTRADOR", aprobacionPendiente: role !== "ADMINISTRADOR", mensaje: role === "ADMINISTRADOR" ? "Cuenta administradora creada." : "Solicitud de cuenta creada. Está pendiente de aprobación del administrador." };
+      return { ok: true, rol: role, username, nombreCompleto, permisos: permissions, esPrimerUsuario: role === "ADMINISTRADOR", aprobacionPendiente: role !== "ADMINISTRADOR", mensaje: role === "ADMINISTRADOR" ? "Cuenta administradora creada." : "Solicitud de cuenta creada. Está pendiente de aprobación del administrador." };
     }
     case "loginUser": {
       const p = args[0] || {};

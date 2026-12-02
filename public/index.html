@@ -3477,6 +3477,13 @@
     .summary-status-card.red{background:linear-gradient(145deg,#fff1f2 0%,#fff 78%);border-color:#fecdd3}
     .summary-status-title{color:#475569}
     .summary-status-sub{color:#64748b}
+    .auth-reg-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:2px}
+    .auth-reg-field{display:block;min-width:0;color:#334155;font-size:12px;font-weight:800;letter-spacing:.01em}
+    .auth-reg-field input,.auth-reg-field select{display:block;width:100%;height:43px;margin-top:6px;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:11px;background:linear-gradient(180deg,#fff,#fbfdff);color:#0f172a;font-size:13px;font-weight:600;outline:none;box-sizing:border-box;transition:border-color .18s ease,box-shadow .18s ease,transform .18s ease}
+    .auth-reg-field input:hover,.auth-reg-field select:hover{border-color:#93a9d5}
+    .auth-reg-field input:focus,.auth-reg-field select:focus{border-color:#4f46e5;box-shadow:0 0 0 3px rgba(79,70,229,.13);transform:translateY(-1px)}
+    .auth-reg-field input:required:valid{border-color:#86cda7}
+    @media(max-width:500px){.auth-reg-grid{grid-template-columns:1fr;gap:10px}.auth-reg-field input,.auth-reg-field select{height:45px}}
     @media(max-width:900px){.summary-status-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
     @media(max-width:520px){.summary-status-cards{grid-template-columns:1fr}}
   </style>
@@ -4740,33 +4747,45 @@
 
       <!-- Body REGISTRO -->
       <div id="auth-tab-registro" style="display:none;padding:18px 20px 22px 20px;overflow:auto;min-height:280px;" autocomplete="off">
-        <label style="display:block;margin-bottom:5px;font-weight:700;font-size:12.5px;color:#334155;">Nombre de usuario</label>
-        <input type="text" id="auth-reg-user" name="new-dashboard-user" autocomplete="off" placeholder="Ej: maria12 (mínimo 3 caracteres)"
-          style="width:100%;padding:10px 13px;border-radius:11px;border:1.5px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;font-size:13.5px;outline:none;box-sizing:border-box;margin-bottom:12px;" />
-        <label style="display:block;margin-bottom:5px;font-weight:700;font-size:12.5px;color:#334155;">Nombre completo</label>
-        <input type="text" id="auth-reg-nombre" placeholder="Tu nombre (opcional, recomendado)"
-          style="width:100%;padding:10px 13px;border-radius:11px;border:1.5px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;font-size:13.5px;outline:none;box-sizing:border-box;margin-bottom:12px;" />
-        <label style="display:block;margin-bottom:5px;font-weight:700;font-size:12.5px;color:#334155;">Correo electrónico</label>
-        <input type="email" id="auth-reg-correo" name="new-dashboard-email" autocomplete="off" placeholder="tu.correo@ejemplo.com (opcional)"
-          style="width:100%;padding:10px 13px;border-radius:11px;border:1.5px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;font-size:13.5px;outline:none;box-sizing:border-box;margin-bottom:12px;" />
-        <label style="display:block;margin-bottom:5px;font-weight:700;font-size:12.5px;color:#334155;">Empresa</label>
-        <select id="auth-reg-empresa" name="dashboard-company" autocomplete="off" style="width:100%;padding:10px 13px;border-radius:11px;border:1.5px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;font-size:13.5px;box-sizing:border-box;margin-bottom:12px;">
-          <option value="">Selecciona la empresa</option><option value="Primavera">Primavera</option><option value="Conceptos Gráficos">Conceptos Gráficos</option>
-        </select>
+        <div style="padding:12px 14px;margin-bottom:16px;border:1px solid #c7d2fe;border-radius:14px;background:linear-gradient(120deg,#eef2ff,#ecfeff);">
+          <div style="font-size:13px;font-weight:850;color:#1e3a8a;">🛡️ Solicitud de acceso</div>
+          <div style="margin-top:4px;color:#475569;font-size:11.5px;line-height:1.5;">Completa todos los datos. El administrador debe aprobar tu cuenta antes de que puedas iniciar sesión.</div>
+          <div style="margin-top:7px;color:#64748b;font-size:10.5px;font-weight:750;">Los campos marcados con * son obligatorios</div>
+        </div>
+        <div style="margin:-3px 0 14px;padding:10px 12px;border:1px solid #dbeafe;border-radius:11px;background:#f8fbff;">
+          <div id="auth-reg-progress-label" style="display:flex;justify-content:space-between;gap:8px;color:#475569;font-size:10.5px;font-weight:800;"><span>Completa los datos</span><span>0 de 6</span></div>
+          <div style="height:6px;margin-top:7px;border-radius:99px;background:#e2e8f0;overflow:hidden;"><div id="auth-reg-progress-bar" style="width:0;height:100%;border-radius:99px;background:linear-gradient(90deg,#4f46e5,#06b6d4);transition:width .2s ease;"></div></div>
+        </div>
+        <div class="auth-reg-grid">
+          <label class="auth-reg-field">Nombre de usuario *
+            <input type="text" id="auth-reg-user" name="new-dashboard-user" autocomplete="off" required minlength="3" maxlength="80" placeholder="Ej.: maria12" oninput="_authRegistroActualizarProgreso();_authSetStatus(null)" />
+          </label>
+          <label class="auth-reg-field">Nombre completo *
+            <input type="text" id="auth-reg-nombre" required minlength="2" maxlength="160" autocomplete="name" placeholder="Escribe tu nombre completo" oninput="_authRegistroActualizarProgreso();_authSetStatus(null)" />
+          </label>
+          <label class="auth-reg-field">Correo electrónico *
+            <input type="email" id="auth-reg-correo" name="new-dashboard-email" autocomplete="email" required maxlength="254" placeholder="tu.correo@ejemplo.com" oninput="_authRegistroActualizarProgreso();_authSetStatus(null)" />
+          </label>
+          <label class="auth-reg-field">Empresa *
+            <select id="auth-reg-empresa" name="dashboard-company" autocomplete="off" required onchange="_authRegistroActualizarProgreso();_authSetStatus(null)">
+              <option value="">Selecciona la empresa</option><option value="Primavera">Primavera</option><option value="Conceptos Gráficos">Conceptos Gráficos</option>
+            </select>
+          </label>
+          <label class="auth-reg-field">Contraseña *
+            <input type="password" id="auth-reg-pass1" name="new-dashboard-password" autocomplete="new-password" required minlength="6" maxlength="256" placeholder="Mínimo 6 caracteres" oninput="_authRegistroActualizarProgreso();_authSetStatus(null)" />
+          </label>
+          <label class="auth-reg-field">Confirmar contraseña *
+            <input type="password" id="auth-reg-pass2" name="confirm-dashboard-password" autocomplete="new-password" required minlength="6" maxlength="256" placeholder="Escribe la contraseña otra vez" oninput="_authRegistroActualizarProgreso();_authSetStatus(null)" />
+          </label>
+        </div>
         <div id="auth-bootstrap-setup" style="display:none;margin:0 0 14px;padding:12px;border:1px solid #fcd34d;border-radius:12px;background:#fffbeb;">
           <div style="font-size:12px;color:#92400e;font-weight:800;margin-bottom:5px;">Configuración inicial del administrador</div>
           <div style="font-size:11.5px;color:#78350f;margin-bottom:8px;">Solo aparece mientras no exista una cuenta administradora. Ingresa aquí la clave de un solo uso configurada en Cloudflare.</div>
-          <input type="password" id="auth-reg-bootstrap-key" name="initial-setup-code" autocomplete="new-password" placeholder="Clave inicial de Cloudflare"
+          <input type="password" id="auth-reg-bootstrap-key" name="initial-setup-code" autocomplete="new-password" required placeholder="Clave inicial de Cloudflare"
             style="width:100%;padding:10px 13px;border-radius:11px;border:1.5px solid #fcd34d;background:#fff;color:#0f172a;font-weight:600;font-size:13.5px;box-sizing:border-box;" />
         </div>
-        <label style="display:block;margin-bottom:5px;font-weight:700;font-size:12.5px;color:#334155;">Contraseña</label>
-        <input type="password" id="auth-reg-pass1" name="new-dashboard-password" autocomplete="new-password" placeholder="Mínimo 6 caracteres"
-          style="width:100%;padding:10px 13px;border-radius:11px;border:1.5px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;font-size:13.5px;outline:none;box-sizing:border-box;margin-bottom:12px;" />
-        <label style="display:block;margin-bottom:5px;font-weight:700;font-size:12.5px;color:#334155;">Confirmar contraseña</label>
-        <input type="password" id="auth-reg-pass2" name="confirm-dashboard-password" autocomplete="new-password" placeholder="Repite la contraseña"
-          style="width:100%;padding:10px 13px;border-radius:11px;border:1.5px solid #cbd5e1;background:#fff;color:#0f172a;font-weight:600;font-size:13.5px;outline:none;box-sizing:border-box;margin-bottom:18px;" />
-        <button class="btn-primary" onclick="_registroSubmit()" style="width:100%;justify-content:center;">
-          Crear mi usuario
+        <button id="auth-reg-submit" class="btn-primary" onclick="_registroSubmit()" style="width:100%;justify-content:center;margin-top:15px;min-height:44px;box-shadow:0 8px 18px rgba(37,99,235,.18);">
+          ✨ Enviar solicitud de acceso
         </button>
       </div>
 
@@ -10812,7 +10831,7 @@
           try { if (titulo) titulo.textContent = txtTitle; } catch(_) {}
         }
         if (tab === 'login') _act(tLogin, btnL, 'Iniciar sesión');
-        if (tab === 'registro') { _act(tReg, btnR, 'Crear un usuario nuevo'); _authActualizarSetupInicial(); }
+        if (tab === 'registro') { _act(tReg, btnR, 'Crear un usuario nuevo'); _authActualizarSetupInicial(); _authRegistroActualizarProgreso(); }
         if (tab === 'perfil') _act(tPerf, btnP, 'Mi cuenta · Perfil');
         _authSetStatus(null);
       } catch(err) { try { console.warn('_authCambiarTab err', err.message || err); } catch(_) {} }
@@ -10924,6 +10943,25 @@
       _loginSubmit();
     }
 
+    function _authRegistroActualizarProgreso() {
+      try {
+        const ids = ['auth-reg-user','auth-reg-nombre','auth-reg-correo','auth-reg-empresa','auth-reg-pass1','auth-reg-pass2'];
+        const validos = ids.filter(function(id) {
+          const field = document.getElementById(id);
+          if (!field || !String(field.value || '').trim() || !field.checkValidity()) return false;
+          if (id === 'auth-reg-pass2') {
+            const first = document.getElementById('auth-reg-pass1');
+            return !!first && field.value === first.value;
+          }
+          return true;
+        }).length;
+        const label = document.getElementById('auth-reg-progress-label');
+        const bar = document.getElementById('auth-reg-progress-bar');
+        if (label) label.innerHTML = '<span>' + (validos === ids.length ? 'Datos completos' : 'Completa los campos obligatorios') + '</span><span>' + validos + ' de ' + ids.length + '</span>';
+        if (bar) bar.style.width = Math.round(validos / ids.length * 100) + '%';
+      } catch(_) {}
+    }
+
     function _registroSubmit() {
       try {
         const u = document.getElementById('auth-reg-user');
@@ -10939,36 +10977,52 @@
         const pass1    = String(p1 ? p1.value : '');
         const pass2    = String(p2 ? p2.value : '');
         const empresaValue = String(empresa ? empresa.value : '');
-        if (!username || username.length < 3) return _authSetStatus('Nombre de usuario inválido (mínimo 3 caracteres).', 'error');
+        if (!username || username.length < 3) { _authSetStatus('Nombre de usuario obligatorio (mínimo 3 caracteres).', 'error'); u && u.focus(); return; }
+        if (!nombre || nombre.length < 2) { _authSetStatus('El nombre completo es obligatorio.', 'error'); n && n.focus(); return; }
+        if (!correo || !c || !c.checkValidity()) { _authSetStatus('Ingresa un correo electrónico válido.', 'error'); c && c.focus(); return; }
+        if (!empresaValue) { _authSetStatus('Selecciona una empresa.', 'error'); empresa && empresa.focus(); return; }
         if (!pass1 || pass1.length < 6) return _authSetStatus('Contraseña demasiado corta (mínimo 6 caracteres).', 'error');
-        if (pass1 !== pass2) return _authSetStatus('Las contraseñas no coinciden.', 'error');
-        if (!empresaValue) return _authSetStatus('Selecciona la empresa del usuario.', 'error');
+        if (pass1 !== pass2) { _authSetStatus('Las contraseñas no coinciden.', 'error'); p2 && p2.focus(); return; }
         const setupBox = document.getElementById('auth-bootstrap-setup');
         if (setupBox && setupBox.style.display !== 'none' && !(bootstrap && bootstrap.value.trim())) return _authSetStatus('Ingresa la clave inicial de Cloudflare para crear el primer administrador.', 'error');
+        const submit = document.getElementById('auth-reg-submit');
+        if (submit) { submit.disabled = true; submit.textContent = '⏳ Enviando solicitud…'; }
         _authSetStatus('⌛ Creando usuario...', 'info');
-        _authCalcularHashCliente(pass1).then(function(hashPwd){
+        Promise.all([_authCalcularHashCliente(pass1), _authCalcularHashCliente(pass2)]).then(function(hashes){
+          const hashPwd = hashes[0];
+          const confirmHashPwd = hashes[1];
+          if (hashPwd !== confirmHashPwd) {
+            if (submit) { submit.disabled = false; submit.textContent = '✨ Enviar solicitud de acceso'; }
+            _authSetStatus('Las contraseñas no coinciden.', 'error');
+            p2 && p2.focus();
+            return;
+          }
           if (!google || !google.script || !google.script.run) {
+            if (submit) { submit.disabled = false; submit.textContent = '✨ Enviar solicitud de acceso'; }
             _authSetStatus('No se pudo conectar con el servicio de registro. Intenta de nuevo.', 'error');
             return;
           }
           google.script.run
             .withSuccessHandler(function(r){
               try {
+                if (submit) { submit.disabled = false; submit.textContent = '✨ Enviar solicitud de acceso'; }
                 if (!r || !r.ok) {
                   _authSetStatus((r && r.error) ? r.error : 'No se pudo crear el usuario.', 'error');
                   return;
                 }
                 const msg = (r.mensaje || 'Usuario creado correctamente. Ya puedes iniciar sesión.');
                 try { [u,n,c,p1,p2,bootstrap,empresa].forEach(function(x){ try { if (x) x.value=''; } catch(_){} }); } catch(_) {}
+                _authRegistroActualizarProgreso();
                 _authSetStatus('✅ ' + String(msg) + (r.aprobacionPendiente ? ' Podrás iniciar sesión cuando el administrador confirme el acceso.' : ' Ya puedes iniciar sesión.'), 'ok');
                 if (!r.aprobacionPendiente) setTimeout(function(){ _authCambiarTab('login'); try { const ul = document.getElementById('auth-login-username'); if(ul) ul.value=username; ul && ul.focus(); } catch(_){} }, 900);
               } catch(e) { _authSetStatus((e && e.message) || 'Error al procesar el registro.', 'error'); }
             })
             .withFailureHandler(function(err){
+              if (submit) { submit.disabled = false; submit.textContent = '✨ Enviar solicitud de acceso'; }
               _authSetStatus('❌ Error en registro: ' + (err && err.message ? err.message : err), 'error');
             })
-            .registerUser({ username: username, nombreCompleto: nombre, correo: correo, empresa: empresaValue, hashPwd: hashPwd, bootstrapKey: bootstrap ? bootstrap.value : '' });
-        });
+            .registerUser({ username: username, nombreCompleto: nombre, correo: correo, empresa: empresaValue, hashPwd: hashPwd, confirmHashPwd: confirmHashPwd, bootstrapKey: bootstrap ? bootstrap.value : '' });
+        }).catch(function(err) { if (submit) { submit.disabled = false; submit.textContent = '✨ Enviar solicitud de acceso'; } _authSetStatus('No se pudo preparar la solicitud. Intenta de nuevo.', 'error'); });
       } catch(err) { _authSetStatus('Error: ' + String(err && err.message || err), 'error'); }
     }
 
