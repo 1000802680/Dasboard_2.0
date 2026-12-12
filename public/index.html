@@ -6695,7 +6695,7 @@
       const cacheBusqueda = window._busqOpaCache || (window._busqOpaCache = {});
       const html = pagina.map(function(row, index) {
         const dataId = 'base-' + paginaRegistrosBase + '-' + index;
-        const key = String(row.H || '') + '::' + String(row._id || '');
+        const key = _registrosClaveImagen(row);
         const fechas = {};
         ['F','F1','F2','F3','F4','F5','F6','F7','F8','FM'].forEach(function(k) { fechas[k] = String(row[k] || ''); });
         const filaPendienteConfirmacion = !!row._pendingCreate;
@@ -6820,6 +6820,7 @@
     function _registrosCargarFotos(pagina) {
       if (!_authSesionActual || !_authSesionActual.token || typeof google === 'undefined' || !google.script || !google.script.run) return;
       const cache = window._registrosImagenesCache || (window._registrosImagenesCache = {});
+      const cacheMtime = window._registrosImagenesMtime || (window._registrosImagenesMtime = {});
       const pending = window._registrosImagenesPendientes || (window._registrosImagenesPendientes = {});
       const retryAt = window._registrosImagenesReintento || (window._registrosImagenesReintento = {});
       const scheduleRetry = function() {
@@ -6828,13 +6829,30 @@
           window._registrosFotosRetryTimer = null;
           const tab = document.getElementById('tab-registros');
           if (tab && tab.classList.contains('active')) _registrosCargarFotos(pagina);
-        }, 15000);
+        }, 60000);
       };
       const targets = [];
+      let markedWithoutPhotos = false;
       pagina.forEach(function(row) {
         if (row && row._pendingCreate) return;
         const key = _registrosClaveImagen(row);
+        const mtime = String(row && row._mtime || '');
+        if (Object.prototype.hasOwnProperty.call(cache, key) && cacheMtime[key] !== mtime) {
+          delete cache[key];
+          delete retryAt[key];
+        }
+        cacheMtime[key] = mtime;
         const needsLoad = !Object.prototype.hasOwnProperty.call(cache, key) || (cache[key] === null && Date.now() >= Number(retryAt[key] || 0));
+        const rawPhotos = row && row.LF;
+        const photoText = typeof rawPhotos === 'string' ? rawPhotos.trim() : '';
+        const isPlaceholder = /^(?:—|-|N\/A|NA|N\.A\.|SIN FOTO|SIN FOTOS|PENDIENTE)$/i.test(photoText);
+        const hasPhotoValue = !isPlaceholder && _dashboardTieneAdjunto(rawPhotos);
+        if (needsLoad && !hasPhotoValue) {
+          cache[key] = [];
+          delete retryAt[key];
+          markedWithoutPhotos = true;
+          return;
+        }
         if (needsLoad && !pending[key] && row._id) {
           pending[key] = true;
           targets.push({
@@ -6844,21 +6862,24 @@
           });
         }
       });
-      if (!targets.length) return;
+      if (!targets.length) {
+        if (markedWithoutPhotos) actualizarTablaRegistrosBase();
+        return;
+      }
       google.script.run
         .withSuccessHandler(function(result) {
           targets.forEach(function(target) {
             pending[target.key] = false;
             const images = result && result.ok && result.imagenesPorFila && result.imagenesPorFila[target.key];
             cache[target.key] = Array.isArray(images) ? images : null;
-            if (cache[target.key] === null) retryAt[target.key] = Date.now() + 15000;
+            if (cache[target.key] === null) retryAt[target.key] = Date.now() + 60000;
             else delete retryAt[target.key];
           });
           actualizarTablaRegistrosBase();
           if (targets.some(function(target) { return cache[target.key] === null; })) scheduleRetry();
         })
         .withFailureHandler(function() {
-          targets.forEach(function(target) { pending[target.key] = false; cache[target.key] = null; retryAt[target.key] = Date.now() + 15000; });
+          targets.forEach(function(target) { pending[target.key] = false; cache[target.key] = null; retryAt[target.key] = Date.now() + 60000; });
           actualizarTablaRegistrosBase();
           scheduleRetry();
         })
@@ -10997,12 +11018,12 @@
         _authPresenceLastSentAt = enviarAhora ? 0 : Date.now();
         if (enviarAhora) _authPresenciaEnviar();
         _authPresenceTimer = setInterval(function() {
-          if (Date.now() - _authPresenceLastSentAt >= 60_000) _authPresenciaEnviar();
-        }, 15_000);
+          if (Date.now() - _authPresenceLastSentAt >= 90_000) _authPresenciaEnviar();
+        }, 30_000);
         if (!window.__authPresenceVisibilityBound) {
           window.__authPresenceVisibilityBound = true;
           document.addEventListener('visibilitychange', function() {
-            if (!document.hidden && Date.now() - _authPresenceLastSentAt >= 60_000) _authPresenciaEnviar();
+            if (!document.hidden && Date.now() - _authPresenceLastSentAt >= 90_000) _authPresenciaEnviar();
           });
         }
       } catch(_) {}
@@ -11501,7 +11522,7 @@
           if (_adminTabActual === 'users') _adminListarUsuarios();
           else if (_adminTabActual === 'perm' && !Object.keys(_adminPermisosPendientes).some(function(key) { return _adminPermisosPendientes[key]; })) _adminListarPermisos();
         } catch(_) {}
-      }, 30_000);
+      }, 60_000);
     }
 
     function _authPintarPerfil() {

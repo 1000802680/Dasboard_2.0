@@ -37,7 +37,10 @@ const DASHBOARD_DATA_VERSION = "all-rows-v3-search-duplicates";
 // pedir explícitamente «Actualizar datos» y las búsquedas consultan solo su OPA.
 const DASHBOARD_REFRESH_LEASE_MS = 150_000;
 const DASHBOARD_MUTATION_LEASE_MS = 180_000;
-const DASHBOARD_DELTA_CHECK_MS = 10_000;
+// Las ediciones hechas desde la app publican la copia de inmediato. Para los
+// cambios directos en SeaTable, un delta por minuto evita consultar cada hoja
+// continuamente y conserva una actualización cercana al tiempo real.
+const DASHBOARD_DELTA_CHECK_MS = 60_000;
 const DASHBOARD_DELTA_LEASE_MS = 90_000;
 const DASHBOARD_DELTA_OVERLAP_MS = 2_000;
 const DASHBOARD_DELTA_BOOTSTRAP_MS = 7 * 24 * 60 * 60_000;
