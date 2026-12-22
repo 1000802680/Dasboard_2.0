@@ -5731,7 +5731,12 @@
             try { actualizarSyncStatus('Sin conexión (verifica internet y vuelve a intentar)', true); } catch(_) {}
           }
 
-          if (mostrarErrores) {
+          // El límite temporal de SeaTable se refleja en el indicador de
+          // sincronización. Evita mostrar el aviso rojo de lectura de tabla.
+          const errorLecturaTemporal = /Error leyendo la tabla.*SeaTable.*HTTP 429/i.test(
+            error && error.message ? error.message : ''
+          );
+          if (mostrarErrores && !errorLecturaTemporal) {
             mostrarError(
               (error && error.message ? error.message : 'Error al cargar los datos.') +
               ' (Se muestran datos del caché local si están disponibles. Intenta nuevamente con "Recargar datos").'
