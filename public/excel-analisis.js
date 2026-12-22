@@ -220,6 +220,11 @@
   }
   let detailSource = [];
   const detailKeys = ["brand", "project", "type", "status"];
+  function filteredDetailRows(list) {
+    const search = normalize(byId("detail-opa").value);
+    return list.filter(r => (!search || normalize(r.opa).includes(search)) &&
+      detailKeys.every(key => !byId("detail-" + key).value || r[key] === byId("detail-" + key).value));
+  }
   function renderDetail(list) {
     detailSource = list;
     const search = normalize(byId("detail-opa").value);
@@ -227,8 +232,8 @@
       detailKeys.filter(key => key !== "status").every(key => !byId("detail-" + key).value || r[key] === byId("detail-" + key).value))
       .map(r => r.status).filter(Boolean);
     fillSelect("detail-status", "Todos los estados", availableStatuses);
-    const filtered = list.filter(r => (!search || normalize(r.opa).includes(search)) &&
-      detailKeys.every(key => !byId("detail-" + key).value || r[key] === byId("detail-" + key).value));
+    const filtered = filteredDetailRows(list);
+    byId("download-report").disabled = !filtered.length;
     byId("detail-count").textContent = filtered.length.toLocaleString("es") + " OPAs encontradas";
     const table = element("table"), head = element("thead"), hr = element("tr"), body = element("tbody");
     ["OPA","Marca","Proyecto","Tipo de producto","Estado"].forEach(h => hr.append(element("th", h)));
@@ -289,6 +294,34 @@
     detailKeys.forEach(key => { byId("detail-" + key).value = ""; });
     changeDetail();
   };
+  byId("download-report").addEventListener("click", async () => {
+    const matches = filteredDetailRows(detailSource);
+    if (!matches.length) return;
+    const button = byId("download-report"), status = byId("export-message");
+    button.disabled = true;
+    status.textContent = "Preparando el Excel…";
+    try {
+      const xlsx = await loadLibrary();
+      const data = matches.map(row => ({
+        "Número de OPA": row.opa,
+        "Hoja": row.sheet,
+        "Marca": row.brand,
+        "Proyecto": row.project,
+        "Tipo de producto": row.type,
+        "Nombre del producto": row.product || "",
+        "Estado": row.status
+      }));
+      const workbook = xlsx.utils.book_new();
+      xlsx.utils.book_append_sheet(workbook, xlsx.utils.json_to_sheet(data), "Detalle de OPAs");
+      const date = new Date().toISOString().slice(0, 10);
+      xlsx.writeFile(workbook, "informe-opas-" + date + ".xlsx");
+      status.textContent = "Informe descargado con " + matches.length.toLocaleString("es") + " OPAs y los filtros aplicados.";
+    } catch (error) {
+      status.textContent = "No se pudo crear el Excel. " + error.message;
+    } finally {
+      button.disabled = !filteredDetailRows(detailSource).length;
+    }
+  });
   ["sheet","brand","project","type"].forEach(id => byId(id).addEventListener("change", () => { detailLimit = 100; render(); }));
   byId("group").addEventListener("change", () => {
     const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
