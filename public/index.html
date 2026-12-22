@@ -4138,6 +4138,16 @@
         <label class="excel-upload">📂 Seleccionar archivos<input id="excel-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.dtable"></label>
       </header>
       <p id="excel-message" class="excel-message" role="status">Selecciona uno o varios archivos para analizarlos en este navegador.</p>
+      <dialog id="excel-remove-dialog" class="excel-remove-dialog" aria-labelledby="excel-remove-title">
+        <form method="dialog">
+          <h3 id="excel-remove-title">¿Deseas borrar el Excel?</h3>
+          <p id="excel-remove-description"></p>
+          <div class="excel-library-actions">
+            <button type="submit" value="no" autofocus>No, conservar</button>
+            <button type="submit" value="yes" class="excel-confirm-remove">Sí, borrar</button>
+          </div>
+        </form>
+      </dialog>
       <section class="excel-library">
         <h3>Archivos de esta sección</h3>
         <p>Selecciona los archivos desde el botón superior. Los archivos locales se conservan en este navegador.</p>

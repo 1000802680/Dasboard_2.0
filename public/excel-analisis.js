@@ -457,7 +457,12 @@
         (item.sharedId ? " · Publicado" : " · Local, pendiente de publicar")));
       const remove = element("button", "Quitar");
       remove.type = "button";
-      remove.onclick = () => { localFiles.splice(index, 1); updateLocal(); saveLocal(); };
+      remove.onclick = async () => {
+        if (!await confirmRemove("¿Deseas borrar el Excel " + item.file.name + " de este navegador?")) return;
+        const currentIndex = localFiles.indexOf(item);
+        if (currentIndex >= 0) localFiles.splice(currentIndex, 1);
+        updateLocal(); saveLocal();
+      };
       line.append(remove); box.append(line);
     });
   }
@@ -475,7 +480,21 @@
     showFiles(sources);
     message(localFiles.length + " archivos locales · " + sharedFiles.size + " compartidos · " + rows.length.toLocaleString("es") + " OPAs únicas.");
   }
-  byId("clear").onclick = () => { ++loadNumber; localFiles = []; updateLocal(); saveLocal(); };
+  function confirmRemove(description) {
+    const dialog = byId("remove-dialog");
+    if (!dialog || typeof dialog.showModal !== "function") return Promise.resolve(window.confirm(description));
+    if (dialog.open) return Promise.resolve(false);
+    byId("remove-description").textContent = description;
+    dialog.returnValue = "no";
+    return new Promise(resolve => {
+      dialog.addEventListener("close", () => resolve(dialog.returnValue === "yes"), { once:true });
+      dialog.showModal();
+    });
+  }
+  byId("clear").onclick = async () => {
+    if (!await confirmRemove("¿Deseas borrar todos los Excel locales de este navegador?")) return;
+    ++loadNumber; localFiles = []; updateLocal(); saveLocal();
+  };
   drawLocalFiles();
   byId("file").disabled = true;
   byId("clear").disabled = true;
