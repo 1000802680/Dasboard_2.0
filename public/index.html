@@ -4138,6 +4138,11 @@
         <label class="excel-upload">📂 Seleccionar archivos<input id="excel-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv,.dtable"></label>
       </header>
       <p id="excel-message" class="excel-message" role="status">Selecciona uno o varios archivos para analizarlos en este navegador.</p>
+      <section class="excel-library">
+        <h3>Informe publicado para todos</h3>
+        <p>Este informe se consulta desde la aplicación y se actualiza al publicar una nueva versión.</p>
+        <div id="excel-public-report" aria-live="polite">Cargando informe publicado…</div>
+      </section>
       <dialog id="excel-remove-dialog" class="excel-remove-dialog" aria-labelledby="excel-remove-title">
         <form method="dialog">
           <h3 id="excel-remove-title">¿Deseas borrar el Excel?</h3>
@@ -4153,8 +4158,8 @@
         <p>Selecciona los archivos desde el botón superior. Los archivos locales se conservan en este navegador.</p>
         <div class="excel-library-actions"><button type="button" id="excel-clear">Quitar todos</button></div>
         <div id="excel-library-list" class="excel-library-list" aria-live="polite"></div>
-        <h4>Publicaciones</h4>
-        <p>Los análisis publicados estarán disponibles para los usuarios que inicien sesión.</p>
+        <h4>Publicaciones adicionales</h4>
+        <p>La publicación adicional requiere una sesión. El informe público se muestra arriba.</p>
         <div class="excel-library-actions">
           <button type="button" id="excel-share-local">Publicar archivos locales</button>
           <button type="button" id="excel-share-refresh">Actualizar compartidos</button>

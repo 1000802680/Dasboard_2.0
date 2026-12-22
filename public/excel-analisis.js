@@ -303,6 +303,7 @@
       render();
   }
   let localFiles = [], sharedFiles = new Map(), sharedSession = "", refreshing = false, publishing = false;
+  let publicReport = null, publicReportRequest = null, publicReportCheckedAt = 0;
   const sessionToken = () => window._authSesionActual?.token || "";
   async function sharedApi(action, data = {}) {
     const token = sessionToken();
@@ -321,6 +322,30 @@
   function sharedDate(value) {
     const date = new Date(value || "");
     return Number.isFinite(date.getTime()) ? sharedDateFormatter.format(date) : "";
+  }
+  async function loadPublicReport() {
+    if (publicReportRequest) return publicReportRequest;
+    if (Date.now() - publicReportCheckedAt < 300000) return;
+    publicReportRequest = (async () => {
+      const box = byId("public-report");
+      try {
+        const response = await fetch("/excel-publicado.json", { cache:"no-cache" });
+        if (!response.ok) throw new Error("No se pudo cargar el informe publicado.");
+        const report = await response.json();
+        if (!Array.isArray(report.rows) || !report.rows.length || !Array.isArray(report.sheets))
+          throw new Error("El informe publicado no contiene datos.");
+        const changed = !publicReport || publicReport.uploadedAt !== report.uploadedAt;
+        publicReport = report;
+        publicReportCheckedAt = Date.now();
+        box.textContent = report.name + " · " + report.rows.length.toLocaleString("es") + " OPAs · Publicado " +
+          sharedDate(report.uploadedAt) + " (hora de Colombia)";
+        if (changed && localReady) updateLocal();
+      } catch (error) {
+        box.textContent = publicReport ? "Se conserva la última copia publicada." : error.message;
+        publicReportCheckedAt = Date.now();
+      }
+    })().finally(() => { publicReportRequest = null; });
+    return publicReportRequest;
   }
   const fileNameKey = name => String(name || "").trim().toLocaleLowerCase("es");
   function latestPublications(files) {
@@ -357,7 +382,7 @@
     const token = sessionToken();
     if (!token) {
       if (sharedSession) { sharedFiles.clear(); sharedSession = ""; drawShared(); updateLocal(); }
-      shareStatus("Inicia sesión para ver los análisis compartidos."); return;
+      shareStatus("El informe público está disponible arriba. Las publicaciones adicionales requieren sesión."); return;
     }
     if (refreshing) return;
     refreshing = true;
@@ -405,6 +430,7 @@
     if (!localReady || syncing) return;
     syncing = true;
     try {
+      await loadPublicReport();
       // Reanuda publicaciones pendientes de visitas anteriores cuando hay sesión.
       if (sessionToken() && localFiles.some(item => !item.sharedId)) await publishLocal();
       else await refreshShared();
@@ -469,16 +495,20 @@
   function updateLocal() {
     drawLocalFiles();
     const sharedNames = new Set([...sharedFiles.values()].map(file => fileNameKey(file.name)));
+    const publicName = publicReport ? fileNameKey(publicReport.name) : "";
     const sources = [
-      ...localFiles.filter(item => !item.sharedId || !sharedNames.has(fileNameKey(item.file.name))).map(item => item.parsed),
-      ...sharedFiles.values()
+      ...localFiles.filter(item => fileNameKey(item.file.name) !== publicName &&
+        (!item.sharedId || !sharedNames.has(fileNameKey(item.file.name)))).map(item => item.parsed),
+      ...[...sharedFiles.values()].filter(file => fileNameKey(file.name) !== publicName),
+      ...(publicReport ? [publicReport] : [])
     ];
     if (!sources.length) {
       rows = []; byId("results").hidden = true;
       message("Selecciona uno o varios archivos para analizarlos en este navegador."); return;
     }
     showFiles(sources);
-    message(localFiles.length + " archivos locales · " + sharedFiles.size + " compartidos · " + rows.length.toLocaleString("es") + " OPAs únicas.");
+    message((publicReport ? "1 informe público · " : "") + localFiles.length + " archivos locales · " +
+      sharedFiles.size + " compartidos · " + rows.length.toLocaleString("es") + " OPAs únicas.");
   }
   function confirmRemove(description) {
     const dialog = byId("remove-dialog");
