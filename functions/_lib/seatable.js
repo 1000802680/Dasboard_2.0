@@ -658,6 +658,7 @@ async function writeDurableDashboardSnapshot(env, snapshot, strict = false) {
     // Evita escribir en R2 cada minuto si la lectura devuelve los mismos datos.
     // Renueva la copia durable como mínimo cada cinco minutos.
     const lastWriteAt = Number(existing?.customMetadata?.snapshotAt || 0);
+    if (lastWriteAt > Number(snapshot.updatedAt || 0)) return;
     if (existing?.customMetadata?.contentHash === contentHash && Date.now() - lastWriteAt < 5 * 60_000) return;
     await bucket.put(key, serialized, {
       httpMetadata: { contentType: "application/json; charset=utf-8" },
@@ -800,8 +801,14 @@ export async function getDashboardSnapshotStatus(env, context = null) {
   // Actualiza desde SeaTable solo las filas cambiadas desde el último cursor.
   // El lease y el intervalo compartidos hacen que 30 usuarios no lancen 30
   // lecturas: una sola Function ejecuta el delta y todos reciben su nueva revisión.
-  if (sharedCache && !(await hasActiveDashboardMarker(sharedCache, env, "mutation-pending", DASHBOARD_MUTATION_LEASE_MS))) {
-    await refreshDashboardDelta(env);
+  if (sharedCache && typeof context?.waitUntil === "function") {
+    // La consulta de estado responde con la copia disponible aunque SeaTable tarde.
+    const refresh = async () => {
+      if (!(await hasActiveDashboardMarker(sharedCache, env, "mutation-pending", DASHBOARD_MUTATION_LEASE_MS))) {
+        await refreshDashboardDelta(env);
+      }
+    };
+    context.waitUntil(refresh().catch(error => console.warn("Actualización pendiente del dashboard:", error?.message || error)));
   }
   let metadata = await readSharedDashboardMetadata(sharedCache, env);
   if (!metadata && globalThis.__dashboardSnapshotMetadata?.key === cacheKey) metadata = globalThis.__dashboardSnapshotMetadata;
@@ -1669,6 +1676,13 @@ export async function refreshForNewTables(env, context = null) {
       revision: shared.revision || "", updatedAt: Number(shared.updatedAt || 0), expiresAt: Date.now() + 60_000 };
     const durableSnapshot = await refreshSharedSnapshotFromDurable(env, sharedCache, shared.updatedAt);
     const current = durableSnapshot || shared;
+    // Una copia regional válida también debe quedar disponible en otras regiones.
+    if (!durableSnapshot) {
+      const metadata = await readDashboardDurableMetadataCached(env);
+      if (!metadata || Number(shared.updatedAt || 0) > Number(metadata.updatedAt || 0)) {
+        await scheduleDurableDashboardSnapshot(context, env, shared);
+      }
+    }
     const revision = await readDashboardSnapshotRevision(sharedCache, env);
     globalThis.__dashboardRowsCache = { key: cacheKey, records: current.records, duplicateRecords: current.duplicateRecords || current.records, tableNames: current.tableNames, revision: current.revision || "", updatedAt: current.updatedAt, expiresAt: Date.now() + 60_000 };
 
@@ -1681,7 +1695,7 @@ export async function refreshForNewTables(env, context = null) {
 
   // La memoria del isolate y Cache API pueden estar vacías en una región nueva.
   // R2 conserva la última copia completa y permite responder de inmediato.
-  if (!cached || cached.key !== cacheKey) {
+  if (!cached || cached.key !== cacheKey || !Array.isArray(cached.records) || !cached.records.length) {
     const durable = await readDurableDashboardSnapshot(env);
     if (durable) {
       cached = {
@@ -1702,7 +1716,7 @@ export async function refreshForNewTables(env, context = null) {
 
   // A Cache API snapshot can be absent in a newly routed isolate/colo even
   // though this isolate already has usable rows. Keep those rows visible.
-  if (cached?.key === cacheKey) {
+  if (cached?.key === cacheKey && Array.isArray(cached.records) && cached.records.length) {
     return { records: cached.records, updatedAt: Number(cached.updatedAt || 0), refreshing: false };
   }
 

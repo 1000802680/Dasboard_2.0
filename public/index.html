@@ -4986,11 +4986,11 @@
     let _memoAvancePorProyecto = null;
 
     const STORAGE_CACHE_KEY = 'DASH_COL_FT001_CACHE_V1';
-    const STORAGE_CACHE_MAX = 24 * 60 * 60 * 1000; // Permite pintar copia local mientras se sincroniza con Sheets.
     const DASHBOARD_CACHE_DB = 'dashboard-col-cache';
     const DASHBOARD_CACHE_STORE = 'snapshots';
     let _dashboardCacheDbPromise = null;
     let _dashboardLastServerSuccessAt = 0;
+    let _dashboardLoadedSnapshotTs = 0;
     let _dashboardManualRefreshInFlight = false;
     let _dashboardRenderRevision = 0;
     let _proyectosRenderVersion = 0;
@@ -5016,7 +5016,8 @@
     function _leerCacheDashboard() {
       function esUtilizable(snapshot) {
         const timestamp = Number(snapshot && snapshot._ts || 0);
-        return Array.isArray(snapshot && snapshot.registros) && snapshot.registros.length > 0 && timestamp > 0 && Date.now() - timestamp < STORAGE_CACHE_MAX;
+        // Una copia antigua sigue siendo útil mientras el servidor no responde.
+        return Array.isArray(snapshot && snapshot.registros) && snapshot.registros.length > 0 && timestamp > 0;
       }
       try {
         const raw = localStorage.getItem(STORAGE_CACHE_KEY);
@@ -5041,6 +5042,7 @@
     }
 
     function _guardarCacheDashboard(snapshot) {
+      if (!Array.isArray(snapshot?.registros) || !snapshot.registros.length) return Promise.resolve(false);
       try { localStorage.setItem(STORAGE_CACHE_KEY, JSON.stringify(snapshot)); } catch (_) {}
       return _abrirCacheDashboard().then(function(db) {
         if (!db) return false;
@@ -5528,9 +5530,9 @@
           try {
             const parsed = JSON.parse(cached);
             const ts = Number(parsed._ts || 0);
-            const edad = Date.now() - ts;
-            if (parsed.registros && Array.isArray(parsed.registros) && parsed.registros.length > 0 && edad >= 0 && edad < STORAGE_CACHE_MAX) {
+            if (parsed.registros && Array.isArray(parsed.registros) && parsed.registros.length > 0 && ts > 0) {
               datos = parsed.registros;
+              _dashboardLoadedSnapshotTs = ts;
               try { llenarFiltroHoja(); } catch(_) {}
               try { actualizarListasYDashboard(); } catch(_) {}
               // ✅ Caché local OK → ocultar banner rojo inmediatamente
@@ -5568,6 +5570,7 @@
         if (!snapshot || !Array.isArray(snapshot.registros) || !snapshot.registros.length) return;
         if (_dashboardLastServerSuccessAt > cacheReadServerMark) return;
         datos = snapshot.registros;
+        _dashboardLoadedSnapshotTs = Number(snapshot._ts || 0);
         try { _invalidateMemo(); llenarFiltroHoja(); actualizarListasYDashboard(); } catch (_) {}
         try { const me = document.getElementById('mensajeError'); if (me) me.style.display = 'none'; } catch (_) {}
         try { actualizarSyncStatus('Copia local · ' + _timestampHumano(Number(snapshot._ts || 0)) + ' (sincronizando...)', true); } catch (_) {}
@@ -5613,8 +5616,9 @@
           const cached = localStorage.getItem(STORAGE_CACHE_KEY);
           if (cached) {
             const parsed = JSON.parse(cached);
-            if (parsed.registros && Array.isArray(parsed.registros) && parsed.registros.length > 0) {
+            if (parsed.registros && Array.isArray(parsed.registros) && parsed.registros.length > 0 && !datos.length) {
               datos = parsed.registros;
+              _dashboardLoadedSnapshotTs = Number(parsed._ts || 0);
               llenarFiltroHoja();
               actualizarListasYDashboard();
               // ✅ Timeout pero tenemos caché pintada → OCULTAR banner rojo
@@ -5631,6 +5635,7 @@
           if (mostrarErrores) {
             try { mostrarError('SeaTable está tardando (50s). Se usará la copia local. Puedes forzar con "Actualizar datos".'); } catch(_) {}
           }
+          try { iniciarPolling(); } catch(_) {}
           try { actualizarSyncStatus('Timeout de conexión · usa copia local', true); } catch(_) {}
         } catch(_) {}
       }, 30000);
@@ -5646,25 +5651,27 @@
             terminado = true;
             if (!respuesta) throw new Error('No se recibieron datos.');
 
-            const refreshPending = respuesta.actualizandoEnSegundoPlano === true;
             const incomingRecords = Array.isArray(respuesta.registros) ? respuesta.registros : [];
+            const refreshPending = respuesta.actualizandoEnSegundoPlano === true || !incomingRecords.length;
             let localSnapshotTs = 0;
             try { localSnapshotTs = Number(JSON.parse(localStorage.getItem(STORAGE_CACHE_KEY) || '{}')._ts || 0); } catch(_) {}
             const incomingSnapshotTs = Number(respuesta.updatedAt || 0);
             // Nunca reemplazar una copia local más reciente con un snapshot
             // atrasado de otra región/isolate, aunque la respuesta no marque
             // explícitamente una sincronización pendiente.
-            const incomingNotOlder = !localSnapshotTs || (incomingSnapshotTs > 0 && incomingSnapshotTs >= localSnapshotTs);
+            const knownSnapshotTs = Math.max(localSnapshotTs, _dashboardLoadedSnapshotTs);
+            const incomingNotOlder = !knownSnapshotTs || (incomingSnapshotTs > 0 && incomingSnapshotTs >= knownSnapshotTs);
             // Una copia pendiente puede venir vacía durante el primer arranque.
             // Conserva los registros visibles hasta recibir una copia confirmada.
-            if (!refreshPending && (incomingNotOlder || !Array.isArray(datos) || !datos.length)) {
+            if (!refreshPending && incomingRecords.length && (incomingNotOlder || !Array.isArray(datos) || !datos.length)) {
               datos = incomingRecords;
+              _dashboardLoadedSnapshotTs = incomingSnapshotTs;
+              _dashboardLastServerSuccessAt = Date.now();
+              _guardarCacheDashboard({ _ts: incomingSnapshotTs || Date.now(), registros: datos });
             }
             _dashboardRefreshPending = refreshPending;
 
             const serverTs = incomingSnapshotTs || Date.now();
-            _dashboardLastServerSuccessAt = Date.now();
-            if (!refreshPending) _guardarCacheDashboard({ _ts: Math.max(serverTs, localSnapshotTs), registros: datos });
 
             llenarFiltroHoja();
             actualizarListasYDashboard();
@@ -5719,18 +5726,21 @@
           } catch(error) {
             if (mostrarErrores) mostrarError(error.message);
             try { actualizarSyncStatus('Error interno al procesar datos', true); } catch(_) {}
+            try { iniciarPolling(); } catch(_) {}
           }
         })
         .withFailureHandler(function(error) {
           onDone();
           terminado = true;
+          // También reintenta si la primera petición falló antes de iniciar el sondeo.
+          try { iniciarPolling(); } catch(_) {}
 
           let hayCache = false;
           try {
             const cached = localStorage.getItem(STORAGE_CACHE_KEY);
             if (cached) {
               const parsed = JSON.parse(cached);
-              if (parsed.registros && Array.isArray(parsed.registros)) {
+              if (parsed.registros && Array.isArray(parsed.registros) && parsed.registros.length && !datos.length) {
                 datos = parsed.registros;
                 llenarFiltroHoja();
                 actualizarListasYDashboard();
@@ -9562,8 +9572,8 @@
               return;
             }
 
-            if (respuesta.actualizado === true && Array.isArray(respuesta.registros) && respuesta.registros.length === 0) {
-              _dashboardRefreshPending = false;
+            if (Array.isArray(respuesta.registros) && respuesta.registros.length === 0) {
+              _dashboardRefreshPending = true;
               if (respuesta.etag) {
                 _ultimoEtag = String(respuesta.etag);
                 try { localStorage.setItem(ETAG_STORAGE_KEY, _ultimoEtag); } catch(_) {}
@@ -9579,6 +9589,7 @@
             _dashboardRefreshPending = false;
             _invalidateMemo();
             const serverTs = Date.now();
+            _dashboardLoadedSnapshotTs = serverTs;
             _dashboardLastServerSuccessAt = serverTs;
             _guardarCacheDashboard({ _ts: serverTs, registros: datos });
 
@@ -14322,6 +14333,13 @@
 
           const nuevoEtag = resp.etag || '';
           if (!nuevoEtag) return;
+
+          // Tras un fallo inicial, el mismo checksum no garantiza que la pantalla
+          // tenga registros. Recupera la copia aunque el navegador ya conozca el etag.
+          if ((!Array.isArray(datos) || !datos.length) && Number(resp.totalFilas || 0) > 0) {
+            setTimeout(function() { try { cargarDatos(); } catch(_) {} }, 0);
+            return;
+          }
 
           if (estabaPendiente && !_dashboardRefreshPending) {
             try { const me = document.getElementById('mensajeError'); if (me) me.style.display = 'none'; } catch(_) {}
