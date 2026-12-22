@@ -2604,6 +2604,10 @@
       text-shadow: 0 1px 1px rgba(0,0,0,0.25);
     }
 
+    /* Modo temporal mientras se actualizan los datos principales. */
+    #btn-tab-dashboard, #btn-tab-analisis, #btn-tab-busqueda,
+    #btn-tab-registros, #btn-tab-historial { display:none !important; }
+
     .tab-content { display: none; }
     .tab-content.active { display: block; }
 
@@ -3728,13 +3732,13 @@
     ========================= -->
 
     <nav class="app-tabs" aria-label="Navegación del dashboard">
-      <button id="btn-tab-dashboard" type="button" class="tab-btn active" data-tab="dashboard" onclick="cambiarTab('dashboard')">
+      <button id="btn-tab-dashboard" type="button" class="tab-btn" data-tab="dashboard" onclick="cambiarTab('dashboard')">
         📊 Dashboard
       </button>
       <button id="btn-tab-analisis" type="button" class="tab-btn" data-tab="dias" onclick="cambiarTab('dias')">
         📅 Análisis por Días
       </button>
-      <button id="btn-tab-excel" type="button" class="tab-btn" data-tab="excel" onclick="cambiarTab('excel')">
+      <button id="btn-tab-excel" type="button" class="tab-btn active" data-tab="excel" onclick="cambiarTab('excel')">
         📗 Análisis de datos Excel
       </button>
       <button id="btn-tab-busqueda" type="button" class="tab-btn" data-tab="busqueda" onclick="cambiarTab('busqueda')">
@@ -3753,7 +3757,7 @@
          (envuelve contenido original: estadoActivo + cards + proyectos + análisis OPA + footer)
     ========================= -->
 
-    <div id="tab-dashboard" class="tab-content active">
+    <div id="tab-dashboard" class="tab-content">
 
     <!-- FILTRO DE ESTADO ACTIVO -->
 
@@ -4130,7 +4134,7 @@
        (nueva pestaña: tarjetas 4 + filtro últimos N días + tabla matriz día × 8 estados)
   ========================= -->
 
-  <div id="tab-excel" class="tab-content">
+  <div id="tab-excel" class="tab-content active">
     <section class="excel-analysis" aria-labelledby="excel-title">
       <header class="excel-hero">
         <div><span class="excel-eyebrow">Análisis de archivos</span><h2 id="excel-title">Análisis de datos Excel</h2>
