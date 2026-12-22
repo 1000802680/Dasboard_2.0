@@ -43,6 +43,12 @@
 .excel-library-list { max-height:260px; overflow:auto; }
 .excel-library-row { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 0; border-top:1px solid #e2e8f0; }
 .excel-library-row label { display:flex; align-items:center; gap:9px; font-size:13px; overflow-wrap:anywhere; }
+.excel-opa-search { display:grid; gap:6px; max-width:480px; font-weight:600; color:#24416c; }
+.excel-opa-search input { width:100%; box-sizing:border-box; padding:11px 14px; border:1px solid #b8cceb; border-radius:10px; font:inherit; background:#fff; }
+.excel-opa-result { display:flex; align-items:center; flex-wrap:wrap; gap:8px 12px; padding:10px 0; border-top:1px solid #dce7f4; }
+.excel-opa-result strong { color:#2146a0; overflow-wrap:anywhere; }
+.excel-opa-result small { flex-basis:100%; color:#526581; }
+.excel-opa-status { background:#e6f0ff; color:#1947a3; border-radius:20px; padding:4px 10px; font-size:13px; font-weight:600; }
 .excel-detail-filters { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; align-items:end; margin-bottom:10px; }
 .excel-detail-filters label { display:grid; gap:5px; font-size:13px; font-weight:700; color:#425571; }
 .excel-detail-filters input,.excel-detail-filters select,.excel-detail-filters button { width:100%; min-width:0; padding:10px; border:1px solid #c7d7eb; border-radius:9px; background:#fff; color:#17243b; }

@@ -244,6 +244,31 @@
       detail.append(more);
     }
   }
+  function renderOPASearch() {
+    const query = normalize(byId("opa-search").value);
+    const box = byId("opa-results");
+    box.replaceChildren();
+    if (!query) return;
+    const matches = rows.filter(row => normalize(row.opa).includes(query));
+    matches.sort((a, b) => Number(normalize(b.opa) === query) - Number(normalize(a.opa) === query));
+    if (!matches.length) {
+      box.append(element("p", "No se encontró esa OPA en los archivos cargados."));
+      return;
+    }
+    box.append(element("p", matches.length.toLocaleString("es") + " OPAs encontradas."));
+    for (const row of matches.slice(0, 25)) {
+      const card = element("div", null, "excel-opa-result");
+      card.append(element("strong", row.opa), element("span", row.status, "excel-opa-status"));
+      const details = [row.brand, row.project, row.type, row.product].filter(Boolean).join(" · ");
+      card.append(element("small", details));
+      box.append(card);
+    }
+    if (matches.length > 25) box.append(element("p", "Escribe más caracteres para acotar los resultados."));
+  }
+  byId("opa-search").addEventListener("input", renderOPASearch);
+  byId("opa-search").addEventListener("keydown", event => {
+    if (event.key === "Enter") { event.preventDefault(); renderOPASearch(); }
+  });
   function fillDetailFilters() {
     const labels = { brand:"Todas las marcas", project:"Todos los proyectos", type:"Todos los tipos", status:"Todos los estados" };
     detailKeys.forEach(key => {
@@ -274,6 +299,7 @@
       fillSelect("type", "Todos los tipos", rows.map(r => r.type));
       fillDetailFilters();
       byId("results").hidden = false;
+      renderOPASearch();
       render();
   }
   let localFiles = [], sharedFiles = new Map(), sharedSession = "", refreshing = false, publishing = false;

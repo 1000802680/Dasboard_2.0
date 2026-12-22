@@ -4153,6 +4153,14 @@
         <div id="excel-shared-list" class="excel-library-list"></div>
       </section>
       <div id="excel-results" hidden>
+        <section class="excel-table-panel">
+          <h3>Consultar número de OPA</h3>
+          <p>Busca en los archivos cargados para ver el estado y los datos de la OPA.</p>
+          <label class="excel-opa-search">Número de OPA
+            <input id="excel-opa-search" type="search" placeholder="Escribe o pega una OPA…" autocomplete="off">
+          </label>
+          <div id="excel-opa-results" aria-live="polite"></div>
+        </section>
         <div class="excel-filters">
           <label>Hoja<select id="excel-sheet"></select></label>
           <label>Marca<select id="excel-brand"></select></label>
