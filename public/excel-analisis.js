@@ -140,8 +140,10 @@
   }
   function fillSelect(id, label, values) {
     const select = byId(id);
+    const previous = select.value;
     select.replaceChildren(new Option(label, ""));
     [...new Set(values)].sort((a,b) => a.localeCompare(b, "es")).forEach(v => select.add(new Option(v,v)));
+    if ([...select.options].some(option => option.value === previous)) select.value = previous;
   }
   function countBy(list, key) {
     const counts = new Map();
@@ -274,7 +276,79 @@
       byId("results").hidden = false;
       render();
   }
-  let localFiles = [];
+  let localFiles = [], sharedFiles = new Map(), sharedSession = "", refreshing = false, publishing = false;
+  const sessionToken = () => window._authSesionActual?.token || "";
+  async function sharedApi(action, data = {}) {
+    const token = sessionToken();
+    if (!token) throw new Error("Inicia sesión para usar los análisis compartidos.");
+    const response = await fetch("/api/excel-analysis", {
+      method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ action, token, ...data })
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || "No se pudo acceder a los análisis compartidos.");
+    return result;
+  }
+  function shareStatus(text) { byId("share-status").textContent = text; }
+  function drawShared() {
+    const box = byId("shared-list");
+    box.replaceChildren();
+    for (const file of sharedFiles.values()) {
+      const line = element("div", null, "excel-library-row");
+      line.append(element("span", file.name + " · " + file.rows.length.toLocaleString("es") + " OPAs" +
+        (file.uploadedBy ? " · " + file.uploadedBy : "")));
+      box.append(line);
+    }
+    if (!sharedFiles.size) box.append(element("p", "No hay análisis compartidos cargados."));
+  }
+  async function refreshShared() {
+    const token = sessionToken();
+    if (!token) {
+      if (sharedSession) { sharedFiles.clear(); sharedSession = ""; drawShared(); updateLocal(); }
+      shareStatus("Inicia sesión para ver los análisis compartidos."); return;
+    }
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      if (sharedSession !== token) { sharedFiles.clear(); sharedSession = token; }
+      const result = await sharedApi("list");
+      const next = new Map();
+      for (const meta of result.files) {
+        let file = sharedFiles.get(meta.id);
+        if (!file) file = (await sharedApi("get", { ids:[meta.id] })).files[0];
+        if (file) next.set(meta.id, file);
+      }
+      if (sessionToken() !== token) return;
+      sharedFiles = next;
+      drawShared(); updateLocal();
+      shareStatus(sharedFiles.size + " análisis compartidos disponibles.");
+    } catch (e) { shareStatus(e.message); }
+    finally { refreshing = false; }
+  }
+  async function publishLocal(items = localFiles) {
+    if (publishing) return;
+    if (!sessionToken()) { shareStatus("Inicia sesión para publicar los análisis."); return; }
+    const pending = items.filter(item => !item.sharedId);
+    if (!pending.length) { shareStatus("No hay archivos locales pendientes de publicar."); return; }
+    publishing = true;
+    byId("share-local").disabled = true;
+    try {
+      for (const item of pending) {
+        shareStatus("Publicando " + item.file.name + "…");
+        const result = await sharedApi("publish", { name:item.file.name, rows:item.parsed.rows, sheets:item.parsed.sheets });
+        item.sharedId = result.file.id;
+        saveLocal();
+      }
+      await refreshShared();
+      shareStatus(pending.length + " análisis publicados.");
+    } catch (e) { shareStatus(e.message); }
+    finally { publishing = false; byId("share-local").disabled = false; }
+  }
+  byId("share-local").onclick = () => publishLocal();
+  byId("share-refresh").onclick = refreshShared;
+  window.ExcelAnalysis = { open:refreshShared };
+  setInterval(() => {
+    if (!document.hidden && byId("file").closest("#tab-excel")?.classList.contains("active")) refreshShared();
+  }, 60000);
   let db, writes = Promise.resolve();
   function openStorage() {
     return new Promise((resolve, reject) => {
@@ -320,12 +394,13 @@
   }
   function updateLocal() {
     drawLocalFiles();
-    if (!localFiles.length) {
+    const sources = [...localFiles.map(item => item.parsed), ...sharedFiles.values()];
+    if (!sources.length) {
       rows = []; byId("results").hidden = true;
       message("Selecciona uno o varios archivos para analizarlos en este navegador."); return;
     }
-    showFiles(localFiles.map(item => item.parsed));
-    message(localFiles.length + " Excel · " + rows.length.toLocaleString("es") + " OPAs únicas en esta sesión.");
+    showFiles(sources);
+    message(localFiles.length + " archivos locales · " + sharedFiles.size + " compartidos · " + rows.length.toLocaleString("es") + " OPAs únicas.");
   }
   byId("clear").onclick = () => { ++loadNumber; localFiles = []; updateLocal(); saveLocal(); };
   drawLocalFiles();
@@ -366,6 +441,8 @@
       }
       updateLocal();
       saveLocal();
+      if (sessionToken() && parsedFiles.length) await publishLocal(localFiles.filter(item =>
+        parsedFiles.some(parsed => parsed.file.name === item.file.name && parsed.file.lastModified === item.file.lastModified)));
       if (errors.length) message(errors.join(" · "), true);
     } catch (error) {
       if (current === loadNumber) message(error.message || "No se pudo leer el archivo.", true);

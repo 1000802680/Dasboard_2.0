@@ -4144,6 +4144,16 @@
         <div class="excel-library-actions"><button type="button" id="excel-clear">Quitar todos</button></div>
         <div id="excel-library-list" class="excel-library-list" aria-live="polite"></div>
       </section>
+      <section class="excel-library">
+        <h3>Archivos compartidos</h3>
+        <p>Los análisis publicados estarán disponibles para los usuarios que inicien sesión.</p>
+        <div class="excel-library-actions">
+          <button type="button" id="excel-share-local">Publicar archivos locales</button>
+          <button type="button" id="excel-share-refresh">Actualizar compartidos</button>
+        </div>
+        <p id="excel-share-status" role="status"></p>
+        <div id="excel-shared-list" class="excel-library-list"></div>
+      </section>
       <div id="excel-results" hidden>
         <div class="excel-filters">
           <label>Hoja<select id="excel-sheet"></select></label>
@@ -9888,6 +9898,7 @@
           }
         } else if (tabKey === 'excel') {
           if (tExcel) tExcel.classList.add('active');
+          try { window.ExcelAnalysis?.open(); } catch (_) {}
         } else if (tabKey === 'dias') {
           if (tDias) tDias.classList.add('active');
           setTimeout(function(){

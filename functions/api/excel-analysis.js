@@ -37,6 +37,28 @@ export async function onRequestPost({ request, env }) {
       return json({ ok: true, files });
     }
 
+    // Share only the analysis fields. A .dtable can contain unrelated tables.
+    if (input.action === "publish" && !multipart) {
+      const name = String(input.name || "Archivo").slice(0, 200);
+      if (!Array.isArray(input.rows) || !input.rows.length || input.rows.length > 100000 ||
+          !Array.isArray(input.sheets)) return json({ ok: false, error: "El análisis no es válido." }, 400);
+      const fields = ["opa", "sheet", "brand", "project", "type", "product", "status"];
+      const rows = input.rows.map(row => ({
+        ...Object.fromEntries(fields.map(key => [key, String(row?.[key] ?? "").slice(0, 500)])),
+        rank: Number.isFinite(row?.rank) ? row.rank : -1,
+        modified: Number(row?.modified) || 0, stageDate: Number(row?.stageDate) || 0
+      }));
+      const sheets = input.sheets.map(s => String(s).slice(0, 200));
+      const id = crypto.randomUUID();
+      const meta = { name, uploadedAt: new Date().toISOString(), uploadedBy: String(user.username || "").slice(0, 100) };
+      await bucket.put(PREFIX + id + ".json", JSON.stringify({ ...meta, id, rows, sheets }),
+        { httpMetadata: { contentType: "application/json" }, customMetadata: {
+          name: encodeURIComponent(meta.name), uploadedAt: meta.uploadedAt,
+          uploadedBy: encodeURIComponent(meta.uploadedBy), count: String(rows.length)
+        } });
+      return json({ ok: true, file: { ...meta, id, count: rows.length } });
+    }
+
     if (input.action === "save" && multipart) {
       const file = input.file;
       if (!file || typeof file.arrayBuffer !== "function" || file.size > MAX_FILE || !file.size)
