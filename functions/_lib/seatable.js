@@ -41,6 +41,7 @@ const DASHBOARD_MUTATION_LEASE_MS = 180_000;
 // cambios directos en SeaTable, un delta por minuto evita consultar cada hoja
 // continuamente y conserva una actualización cercana al tiempo real.
 const DASHBOARD_DELTA_CHECK_MS = 60_000;
+const DASHBOARD_DELTA_TABLES_PER_REQUEST = 3;
 const DASHBOARD_DELTA_LEASE_MS = 90_000;
 const DASHBOARD_DELTA_OVERLAP_MS = 2_000;
 const DASHBOARD_DELTA_BOOTSTRAP_MS = 7 * 24 * 60 * 60_000;
@@ -796,8 +797,7 @@ export async function getDashboardSnapshotStatus(env, context = null) {
   // El lease y el intervalo compartidos hacen que 30 usuarios no lancen 30
   // lecturas: una sola Function ejecuta el delta y todos reciben su nueva revisión.
   if (sharedCache && !(await hasActiveDashboardMarker(sharedCache, env, "mutation-pending", DASHBOARD_MUTATION_LEASE_MS))) {
-    try { await refreshDashboardDelta(env); }
-    catch (error) { console.warn("No se pudo sincronizar el delta del dashboard:", error?.message || error); }
+    await refreshDashboardDelta(env);
   }
   let metadata = await readSharedDashboardMetadata(sharedCache, env);
   if (!metadata && globalThis.__dashboardSnapshotMetadata?.key === cacheKey) metadata = globalThis.__dashboardSnapshotMetadata;
@@ -821,13 +821,15 @@ export async function getDashboardSnapshotStatus(env, context = null) {
     if (!metadata) throw new Error("SeaTable terminó la lectura, pero no publicó la copia del dashboard.");
   }
   const version = String(metadata.revision || metadata.contentHash || "");
+  const deltaStateResponse = sharedCache ? await sharedCache.match(dashboardCacheRequest(env, "incremental-state-v2")) : null;
+  const deltaState = deltaStateResponse ? await deltaStateResponse.json().catch(() => ({})) : {};
   return {
     etag: `snapshot-v5-${Number(metadata.recordCount) || 0}-${Number(metadata.updatedAt) || 0}-${version}`,
     totalRegistros: Number(metadata.recordCount) || 0,
     updatedAt: Number(metadata.updatedAt) || 0,
     // No representar una consulta incremental como una sincronización global;
     // así no queda el indicador atascado si Cloudflare cancela un request.
-    refreshing: false,
+    refreshing: Number(deltaState.nextTableIndex || 0) > 0,
   };
 }
 
@@ -841,6 +843,14 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
     const local = globalThis.__dashboardRowsCache;
     snapshot = { records: local.records, duplicateRecords: local.duplicateRecords || local.records,
       tableNames: local.tableNames || [], revision: local.revision || "", updatedAt: Number(local.updatedAt || 0) };
+  }
+  if (!metadata && !snapshot) {
+    const durable = await readDurableDashboardSnapshot(env);
+    if (durable) {
+      snapshot = durable;
+      if (cache) await publishDurableSnapshotToRegion(cache, env, durable);
+      metadata = { recordCount: durable.records.length, updatedAt: durable.updatedAt, revision: durable.revision, tableNames: durable.tableNames };
+    }
   }
   let tableNames = metadata?.tableNames;
   if (!Array.isArray(tableNames) || !tableNames.length) {
@@ -859,7 +869,7 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
   if (cache) {
     const stateResponse = await cache.match(stateRequest);
     const state = stateResponse ? await stateResponse.json().catch(() => ({})) : {};
-    if (!force && now - Number(state.checkedAt || 0) < DASHBOARD_DELTA_CHECK_MS) return false;
+    if (!force && !Number(state.nextTableIndex || 0) && now - Number(state.checkedAt || 0) < DASHBOARD_DELTA_CHECK_MS) return false;
     if (await hasActiveDashboardMarker(cache, env, "incremental-lock", DASHBOARD_DELTA_LEASE_MS)) return false;
   }
 
@@ -886,13 +896,22 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
     const defaultCursor = hasCompleteCursor
       ? Number(state.checkedAt || metadata?.updatedAt || snapshot?.updatedAt || 0)
       : Math.max(0, Number(metadata?.updatedAt || snapshot?.updatedAt || 0) - DASHBOARD_DELTA_BOOTSTRAP_MS);
-    const changedByTable = await readChangedSeaTableRows(env, tableNames, checkedAtByTable, defaultCursor);
+    // Cada ejecución consulta un grupo pequeño. El cursor compartido permite
+    // continuar en la siguiente petición sin superar el límite de Pages.
+    const startIndex = Math.min(Number(state.nextTableIndex || 0), tableNames.length - 1);
+    const endIndex = Math.min(startIndex + DASHBOARD_DELTA_TABLES_PER_REQUEST, tableNames.length);
+    const changedByTable = await readChangedSeaTableRows(env, tableNames.slice(startIndex, endIndex), checkedAtByTable, defaultCursor);
     for (const result of changedByTable) checkedAtByTable[result.tableName] = result.checkedAt;
+    const nextState = {
+      checkedAt: endIndex === tableNames.length ? Date.now() : Number(state.checkedAt || 0),
+      nextTableIndex: endIndex === tableNames.length ? 0 : endIndex,
+      checkedAtByTable,
+    };
     let changedRows = changedByTable.flatMap(({ tableName, rows }) => rows.map((row) => ({ row, tableName })));
     // Como usamos una ventana de solapamiento, SeaTable puede devolver varias
     // veces una fila reciente. No reescribir el snapshot si su contenido no cambió.
     if (!changedRows.length) {
-      if (cache) await cache.put(stateRequest, new Response(JSON.stringify({ checkedAt: now, checkedAtByTable }), {
+      if (cache) await cache.put(stateRequest, new Response(JSON.stringify(nextState), {
         headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
       }));
       return false;
@@ -926,7 +945,7 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
         return !current || (activityTime(incoming) >= activityTime(current) && !dashboardRecordsEqual(current, incoming));
       });
       if (!changedRows.length) {
-        if (cache) await cache.put(stateRequest, new Response(JSON.stringify({ checkedAt: now, checkedAtByTable }), {
+        if (cache) await cache.put(stateRequest, new Response(JSON.stringify(nextState), {
           headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
         }));
         return false;
@@ -960,14 +979,14 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
       }
       await scheduleDurableDashboardSnapshot(null, env, updated);
     }
-    if (cache) await cache.put(stateRequest, new Response(JSON.stringify({ checkedAt: now, checkedAtByTable }), {
+    if (cache) await cache.put(stateRequest, new Response(JSON.stringify(nextState), {
       headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
     }));
     return changedRows.length > 0;
   } catch (error) {
     console.warn("No se pudo consultar el delta de SeaTable:", error?.message || error);
     // No marcar el cursor como actualizado; el siguiente sondeo reintentará.
-    return false;
+    throw error;
   } finally {
     if (cache) {
       const response = await cache.match(lockRequest);
@@ -1082,63 +1101,61 @@ export async function reconcileDashboardAfterOPASearch(env, records, context = n
 // Inicia una lectura manual sin volver a descargar el snapshot completo en la
 // solicitud del botón. El cliente conserva su copia visible y el checksum
 // detecta la nueva versión cuando termina el escaneo en segundo plano.
-export async function requestDashboardRefresh(env, context = null) {
-  const cacheKey = dashboardDataCacheKey(env);
-  const sharedCache = getSharedDashboardCache(env);
-  let metadata = await readSharedDashboardMetadata(sharedCache, env);
-  if (!metadata && globalThis.__dashboardSnapshotMetadata?.key === cacheKey) metadata = globalThis.__dashboardSnapshotMetadata;
-  if (!metadata && globalThis.__dashboardRowsCache?.key === cacheKey) {
-    const local = globalThis.__dashboardRowsCache;
-    metadata = { recordCount: local.records.length, updatedAt: Number(local.updatedAt) || 0, revision: String(local.revision || "") };
-  }
-  if (!metadata) metadata = await readDurableDashboardMetadata(env);
-
-  const active = globalThis.__dashboardRefreshRequest;
-  if (active?.key === cacheKey && Date.now() - Number(active.startedAt || 0) < DASHBOARD_REFRESH_LEASE_MS) {
-    return { totalRegistros: Number(metadata?.recordCount || 0), updatedAt: Number(metadata?.updatedAt || 0), refreshing: true };
-  }
-  if (sharedCache) {
-    if (await hasActiveDashboardMarker(sharedCache, env, "refresh-lock", DASHBOARD_REFRESH_LEASE_MS)) {
-      return { totalRegistros: Number(metadata?.recordCount || 0), updatedAt: Number(metadata?.updatedAt || 0), refreshing: true };
-    }
-  }
-
-  // Las llamadas de polling y el botón manual pueden llegar a la vez desde
-  // muchos usuarios. Antes cada isolate veía su candado local vacío y todos
-  // iniciaban un escaneo completo de SeaTable. Publica un lease compartido
-  // también para las lecturas forzadas; los demás usuarios conservan su copia
-  // mientras un solo lector intenta actualizarla.
-  const state = { key: cacheKey, startedAt: Date.now(), leaseId: `${Date.now()}-${Math.random().toString(36).slice(2)}` };
-  globalThis.__dashboardRefreshRequest = state;
-  const lockRequest = sharedCache ? dashboardCacheRequest(env, "refresh-lock") : null;
+// Construye la primera copia en grupos de hojas.
+async function advanceDashboardBootstrap(env) {
+  const cache = getSharedDashboardCache(env);
+  if (!cache) throw new Error("La copia compartida de Cloudflare no está disponible.");
+  const stateKey = dashboardCacheRequest(env, "bootstrap-progress");
+  const lockKey = dashboardCacheRequest(env, "bootstrap-lock");
+  if (await hasActiveDashboardMarker(cache, env, "bootstrap-lock", DASHBOARD_DELTA_LEASE_MS)) return;
+  const lease = { startedAt: Date.now(), leaseId: crypto.randomUUID() };
+  await cache.put(lockKey, new Response(JSON.stringify(lease), { headers: { "Cache-Control": "public, max-age=90" } }));
+  const acquired = await cache.match(lockKey);
+  if (!acquired || (await acquired.json()).leaseId !== lease.leaseId) return;
   try {
-    if (sharedCache) {
-      await sharedCache.put(lockRequest, new Response(JSON.stringify({ startedAt: state.startedAt, leaseId: state.leaseId }), {
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `public, max-age=${Math.ceil(DASHBOARD_REFRESH_LEASE_MS / 1000)}` },
-      }));
-      // Cede si otra solicitud alcanzó a publicar su lease al mismo tiempo.
-      const acquired = await sharedCache.match(lockRequest);
-      const lock = acquired ? await acquired.json().catch(() => ({})) : {};
-      if (lock.leaseId !== state.leaseId) {
-        if (globalThis.__dashboardRefreshRequest === state) globalThis.__dashboardRefreshRequest = null;
-        return { totalRegistros: Number(metadata?.recordCount || 0), updatedAt: Number(metadata?.updatedAt || 0), refreshing: true };
-      }
+    const stored = await cache.match(stateKey);
+    let state = stored ? await stored.json() : null;
+    if (!state || !Array.isArray(state.tableNames)) state = { tableNames: await discoverTableNames(env), next: 0, rows: [] };
+    const end = Math.min(state.next + 2, state.tableNames.length);
+    const columns = getColumnMap(env);
+    const schemas = new Map();
+    await forEachSeaTableRow(env, (row, tableName) => {
+      if (!schemas.has(tableName)) schemas.set(tableName, getSourceKeyMap(row, columns));
+      state.rows.push(toInternalRecord(row, tableName, schemas.get(tableName)));
+    }, state.tableNames.slice(state.next, end));
+    state.next = end;
+    if (end < state.tableNames.length) {
+      await cache.put(stateKey, new Response(JSON.stringify(state), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=86400" } }));
+      return;
     }
-    const records = await loadDashboardRecords(env, { forceRefresh: true });
-    const refreshed = globalThis.__dashboardRowsCache;
-    return { totalRegistros: records.length, updatedAt: Number(refreshed?.updatedAt || Date.now()), refreshing: false };
+    const updatedAt = Date.now();
+    const snapshot = { records: deduplicateLatestOPA(state.rows),
+      duplicateRecords: state.rows.filter((row) => String(row.O || "").trim()),
+      tableNames: state.tableNames, revision: String(updatedAt), updatedAt };
+    await writeDurableDashboardSnapshot(env, snapshot);
+    await publishDurableSnapshotToRegion(cache, env, snapshot);
+    await cache.delete(stateKey);
   } finally {
-    if (sharedCache) {
-      try {
-        const response = await sharedCache.match(lockRequest);
-        const lock = response ? await response.json().catch(() => ({})) : {};
-        if (lock.leaseId === state.leaseId) await sharedCache.delete(lockRequest);
-      } catch (_) {}
-    }
-    if (globalThis.__dashboardRefreshRequest === state) globalThis.__dashboardRefreshRequest = null;
+    const current = await cache.match(lockKey);
+    if (current && (await current.json()).leaseId === lease.leaseId) await cache.delete(lockKey);
   }
 }
 
+// El botón manual inicia o continúa el recorrido incremental.
+export async function requestDashboardRefresh(env, context = null) {
+  const cache = getSharedDashboardCache(env);
+  const metadata = (cache ? await readSharedDashboardMetadata(cache, env) : null) || await readDurableDashboardMetadata(env);
+  if (!metadata) {
+    await advanceDashboardBootstrap(env);
+    const current = cache ? await readSharedDashboardMetadata(cache, env) : null;
+    return { totalRegistros: Number(current?.recordCount || 0), updatedAt: Number(current?.updatedAt || 0), refreshing: !current };
+  }
+  await refreshDashboardDelta(env, { force: true });
+  const current = (cache ? await readSharedDashboardMetadata(cache, env) : null) || metadata;
+  const progress = cache ? await cache.match(dashboardCacheRequest(env, "incremental-state-v2")) : null;
+  const state = progress ? await progress.json() : {};
+  return { totalRegistros: Number(current.recordCount || 0), updatedAt: Number(current.updatedAt || 0), refreshing: Number(state.nextTableIndex || 0) > 0 };
+}
 
 async function readDashboardSnapshotRevision(cache, env) {
   if (!cache) return "";
@@ -1653,8 +1670,10 @@ export async function refreshForNewTables(env, context = null) {
 
   // Cold start for a region with no shared or isolate snapshot: one full read
   // is still required to produce the initial data set.
-  const records = await loadDashboardRecords(env);
-  return { records, updatedAt: Number(globalThis.__dashboardRowsCache?.updatedAt || Date.now()), refreshing: false };
+  const refresh = await requestDashboardRefresh(env, context);
+  if (refresh.refreshing) return { records: [], updatedAt: 0, refreshing: true };
+  const snapshot = await readDurableDashboardSnapshot(env);
+  return { records: snapshot?.records || [], updatedAt: Number(snapshot?.updatedAt || refresh.updatedAt || 0), refreshing: !snapshot };
 }
 
 
