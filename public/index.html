@@ -4134,10 +4134,20 @@
     <section class="excel-analysis" aria-labelledby="excel-title">
       <header class="excel-hero">
         <div><span class="excel-eyebrow">Análisis de archivos</span><h2 id="excel-title">Análisis de datos Excel</h2>
-          <p>Carga un archivo para ver sus OPAs únicas, estados y proyectos.</p></div>
-        <label class="excel-upload">📂 Seleccionar Excel<input id="excel-file" type="file" accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv"></label>
+          <p>Carga uno o varios archivos para ver sus OPAs únicas, estados y proyectos. Hasta 20 MB por archivo.</p></div>
+        <label class="excel-upload">📂 Seleccionar Excel<input id="excel-file" type="file" multiple accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv"></label>
       </header>
-      <p id="excel-message" class="excel-message" role="status">Selecciona un archivo. Se analiza en este navegador.</p>
+      <p id="excel-message" class="excel-message" role="status">Selecciona archivos para analizarlos y guardarlos en la biblioteca compartida.</p>
+      <section class="excel-library">
+        <h3>Excel compartidos</h3>
+        <p>Los archivos guardados están disponibles para los usuarios que inicien sesión.</p>
+        <div class="excel-library-actions">
+          <button type="button" id="excel-refresh">Actualizar lista</button>
+          <button type="button" id="excel-open">Ver seleccionados</button>
+          <button type="button" id="excel-save-pending" hidden>Guardar archivos pendientes</button>
+        </div>
+        <div id="excel-library-list" class="excel-library-list" aria-live="polite"></div>
+      </section>
       <div id="excel-results" hidden>
         <div class="excel-filters">
           <label>Hoja<select id="excel-sheet"></select></label>
@@ -9865,6 +9875,7 @@
           }
         } else if (tabKey === 'excel') {
           if (tExcel) tExcel.classList.add('active');
+          try { window.ExcelAnalysis?.open(); } catch (_) {}
         } else if (tabKey === 'dias') {
           if (tDias) tDias.classList.add('active');
           setTimeout(function(){

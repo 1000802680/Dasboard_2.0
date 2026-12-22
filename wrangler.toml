@@ -5,3 +5,7 @@ compatibility_date = "2026-10-20"
 [ai]
 binding = "AI"
 
+[[r2_buckets]]
+binding = "DASHBOARD_EXCEL"
+bucket_name = "dashboard-excel-index"
+

@@ -98,6 +98,9 @@
           rank, modified:dateValue(get("modified")), stageDate });
       }
     }
+    return { rows:dedupeRows(all), sheets, skipped, total:all.length };
+  }
+  function dedupeRows(all) {
     const unique = new Map();
     for (const row of all) {
       const key = row.opa.toUpperCase().replace(/\s+/g, "");
@@ -106,7 +109,7 @@
           : row.stageDate !== old.stageDate && row.stageDate && old.stageDate ? row.stageDate > old.stageDate
           : row.rank >= old.rank)) unique.set(key, row);
     }
-    return { rows:[...unique.values()], sheets, skipped, total:all.length };
+    return [...unique.values()];
   }
   function fillSelect(id, label, values) {
     const select = byId(id);
@@ -207,27 +210,137 @@
     const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
     renderMatrix(rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value)));
   });
-  byId("file").addEventListener("change", async event => {
-    const file = event.target.files[0];
-    if (!file) return;
-    const current = ++loadNumber;
-    byId("results").hidden = true;
-    message("Leyendo " + file.name + "…");
-    try {
-      const xlsx = await loadLibrary();
-      const parsed = parseWorkbook(xlsx, await file.arrayBuffer());
-      if (current !== loadNumber) return;
-      if (!parsed.rows.length) throw new Error("No se encontraron OPAs. Verifica que una hoja tenga la columna Número de OPA u OPA.");
-      rows = parsed.rows; sheetNames = parsed.sheets; detailLimit = 100;
+  function showFiles(files) {
+      rows = dedupeRows(files.flatMap(f => f.rows));
+      sheetNames = [...new Set(files.flatMap(f => f.sheets))]; detailLimit = 100;
       fillSelect("sheet", "Todas las hojas", sheetNames);
       fillSelect("brand", "Todas las marcas", rows.map(r => r.brand));
       fillSelect("project", "Todos los proyectos", rows.map(r => r.project));
       fillSelect("type", "Todos los tipos", rows.map(r => r.type));
-      message(file.name + " · " + parsed.total.toLocaleString("es") + " filas con OPA · " +
-        rows.length.toLocaleString("es") + " OPAs únicas · " + sheetNames.length + " hojas leídas" +
-        (parsed.skipped.length ? " · Hojas sin columna OPA omitidas: " + parsed.skipped.join(", ") : ""));
       byId("results").hidden = false;
       render();
+  }
+  const token = () => window._authSesionActual?.token || "";
+  async function api(action, data = {}) {
+    const session = token();
+    if (!session) throw new Error("Inicia sesión para guardar o abrir Excel compartidos.");
+    const response = await fetch("/api/excel-analysis", {
+      method:"POST", headers:{ "Content-Type":"application/json" },
+      body:JSON.stringify({ action, token:session, ...data })
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || "No se pudo acceder a los Excel.");
+    return result;
+  }
+  let saved = [], selected = new Set(), pending = [], opened = false, saving = false;
+  function drawLibrary() {
+    const box = byId("library-list");
+    box.replaceChildren();
+    if (!saved.length) { box.append(element("p", "Aún no hay Excel compartidos.")); return; }
+    saved.forEach(file => {
+      const line = element("div", null, "excel-library-row");
+      const label = element("label");
+      const check = element("input"); check.type = "checkbox"; check.checked = selected.has(file.id);
+      check.onchange = () => check.checked ? selected.add(file.id) : selected.delete(file.id);
+      label.append(check, element("span", file.name + " · " + file.count.toLocaleString("es") + " OPAs · " +
+        (file.uploadedAt ? new Date(file.uploadedAt).toLocaleString("es-CO", { timeZone:"America/Bogota" }) : "") +
+        (file.uploadedBy ? " · " + file.uploadedBy : "")));
+      const download = element("button", "Descargar"); download.type = "button";
+      download.onclick = async () => {
+        try {
+          const response = await fetch("/api/excel-analysis", { method:"POST", headers:{ "Content-Type":"application/json" },
+            body:JSON.stringify({ action:"download", token:token(), id:file.id }) });
+          if (!response.ok) throw new Error("No se pudo descargar el Excel.");
+          const url = URL.createObjectURL(await response.blob());
+          const a = element("a"); a.href = url; a.download = file.name; a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } catch (e) { message(e.message, true); }
+      };
+      line.append(label, download); box.append(line);
+    });
+  }
+  async function refreshLibrary() {
+    if (!token()) { byId("library-list").replaceChildren(element("p", "Inicia sesión para ver los archivos compartidos.")); return; }
+    try {
+      const result = await api("list");
+      saved = result.files;
+      selected = new Set([...selected].filter(id => saved.some(f => f.id === id)));
+      drawLibrary();
+      if (!opened && saved.length) {
+        selected.add(saved[0].id); drawLibrary();
+        await openSelected();
+      }
+    } catch (e) { byId("library-list").replaceChildren(element("p", e.message)); }
+  }
+  async function openSelected() {
+    if (!selected.size) { message("Selecciona uno o varios Excel compartidos.", true); return; }
+    message("Abriendo Excel compartidos…");
+    try {
+      const files = [];
+      for (const id of selected) files.push(...(await api("get", { ids:[id] })).files);
+      showFiles(files); opened = true;
+      message(files.length + " Excel compartidos · " + rows.length.toLocaleString("es") + " OPAs únicas.");
+    } catch (e) { message(e.message, true); }
+  }
+  async function savePending() {
+    if (saving) return;
+    if (!token()) { message("Inicia sesión para guardar los Excel y compartirlos.", true); return; }
+    saving = true;
+    byId("save-pending").disabled = true;
+    try {
+    const savedIds = [];
+    while (pending.length) {
+      const item = pending[0];
+      try {
+        const form = new FormData();
+        form.set("action", "save"); form.set("token", token()); form.set("file", item.file);
+        form.set("data", JSON.stringify({ rows:item.parsed.rows, sheets:item.parsed.sheets }));
+        const response = await fetch("/api/excel-analysis", { method:"POST", body:form });
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.error || "No se pudo guardar.");
+        savedIds.push(result.file.id); pending.shift();
+      } catch (e) { message(item.file.name + " · " + e.message + " Los archivos pendientes se pueden reintentar.", true); break; }
+    }
+    byId("save-pending").hidden = !pending.length;
+    if (savedIds.length) {
+      selected = new Set(savedIds);
+      await refreshLibrary();
+      if (!pending.length) message(savedIds.length + " Excel guardados y compartidos.");
+    }
+    } finally {
+      saving = false;
+      byId("save-pending").disabled = false;
+    }
+  }
+  byId("refresh").onclick = refreshLibrary;
+  byId("open").onclick = openSelected;
+  byId("save-pending").onclick = savePending;
+  window.ExcelAnalysis = { open:refreshLibrary };
+  byId("file").addEventListener("change", async event => {
+    const files = [...event.target.files];
+    if (!files.length) return;
+    const current = ++loadNumber;
+    const parsedFiles = [], errors = [];
+    message("Leyendo " + files.length + " archivos…");
+    try {
+      const xlsx = await loadLibrary();
+      for (const file of files) {
+        try {
+          if (file.size > 20 * 1024 * 1024) throw new Error("supera los 20 MB");
+          const parsed = parseWorkbook(xlsx, await file.arrayBuffer());
+          if (!parsed.rows.length) throw new Error("no tiene una columna OPA con datos");
+          parsedFiles.push({ file, parsed });
+        } catch (e) { errors.push(file.name + ": " + e.message); }
+      }
+      if (current !== loadNumber) return;
+      if (!parsedFiles.length) throw new Error(errors.join(" · ") || "No se encontraron OPAs.");
+      pending.push(...parsedFiles);
+      showFiles(parsedFiles.map(f => f.parsed)); opened = true;
+      byId("save-pending").hidden = false;
+      message(parsedFiles.length + " Excel leídos · " + rows.length.toLocaleString("es") + " OPAs únicas." +
+        (errors.length ? " · " + errors.join(" · ") : ""), errors.length > 0);
+      if (token()) await savePending();
+      else message("Vista local lista. Inicia sesión y pulsa Guardar archivos pendientes para compartir.");
     } catch (error) {
       if (current === loadNumber) message(error.message || "No se pudo leer el archivo.", true);
     } finally {
