@@ -629,9 +629,12 @@ async function readDurableDashboardSnapshot(env) {
   }
 }
 
-async function writeDurableDashboardSnapshot(env, snapshot) {
+async function writeDurableDashboardSnapshot(env, snapshot, strict = false) {
   const bucket = env.DASHBOARD_EXCEL;
-  if (!bucket || typeof bucket.put !== "function") return;
+  if (!bucket || typeof bucket.put !== "function") {
+    if (strict) throw new Error("No está disponible el almacenamiento del dashboard.");
+    return;
+  }
   try {
     const key = await dashboardSnapshotObjectKey(env);
     const serialized = JSON.stringify({
@@ -669,6 +672,7 @@ async function writeDurableDashboardSnapshot(env, snapshot) {
     // R2 mejora la recuperación tras un cold start, pero no debe hacer fallar
     // una lectura correcta de SeaTable si la copia durable no puede guardarse.
     console.warn("No se pudo guardar la copia persistente del dashboard:", error?.message || error);
+    if (strict) throw error;
   }
 }
 
@@ -821,8 +825,7 @@ export async function getDashboardSnapshotStatus(env, context = null) {
     if (!metadata) throw new Error("SeaTable terminó la lectura, pero no publicó la copia del dashboard.");
   }
   const version = String(metadata.revision || metadata.contentHash || "");
-  const deltaStateResponse = sharedCache ? await sharedCache.match(dashboardCacheRequest(env, "incremental-state-v2")) : null;
-  const deltaState = deltaStateResponse ? await deltaStateResponse.json().catch(() => ({})) : {};
+  const deltaState = await readDashboardProgress(env);
   return {
     etag: `snapshot-v5-${Number(metadata.recordCount) || 0}-${Number(metadata.updatedAt) || 0}-${version}`,
     totalRegistros: Number(metadata.recordCount) || 0,
@@ -833,59 +836,55 @@ export async function getDashboardSnapshotStatus(env, context = null) {
   };
 }
 
+async function dashboardProgressKey(env) {
+  return `${await dashboardSnapshotObjectKey(env)}.delta-progress`;
+}
+
+async function readDashboardProgress(env) {
+  const bucket = env.DASHBOARD_EXCEL;
+  if (!bucket) throw new Error("Falta el almacenamiento compartido del dashboard.");
+  const object = await bucket.get(await dashboardProgressKey(env));
+  return object ? await object.json() : {};
+}
+
+async function acquireDashboardProgress(env, force) {
+  const bucket = env.DASHBOARD_EXCEL;
+  if (!bucket) throw new Error("Falta el almacenamiento compartido del dashboard.");
+  const key = await dashboardProgressKey(env);
+  const object = await bucket.get(key);
+  const state = object ? await object.json() : {};
+  const now = Date.now();
+  if (Number(state.retryAt || 0) > now) throw new Error("SeaTable limitó la actualización del dashboard. Se conserva la copia y se reintentará automáticamente.");
+  if (Number(state.leaseUntil || 0) > now) return null;
+  if (!force && !Number(state.nextTableIndex || 0) && now - Number(state.checkedAt || 0) < DASHBOARD_DELTA_CHECK_MS) return null;
+  const leased = { ...state, leaseUntil: now + DASHBOARD_DELTA_LEASE_MS };
+  const result = await bucket.put(key, JSON.stringify(leased), {
+    onlyIf: object ? { etagMatches: object.etag } : new Headers({ "If-None-Match": "*" }),
+  });
+  return result ? { key, state, etag: result.etag } : null;
+}
+
+async function saveDashboardProgress(env, lease, state) {
+  const result = await env.DASHBOARD_EXCEL.put(lease.key, JSON.stringify({ ...state, leaseUntil: 0 }), {
+    onlyIf: { etagMatches: lease.etag },
+  });
+  if (!result) throw new Error("Otra actualización del dashboard tomó el turno. Se reintentará.");
+  lease.etag = result.etag;
+}
+
 async function refreshDashboardDelta(env, { force = false } = {}) {
   const cacheKey = dashboardDataCacheKey(env);
   const cache = getSharedDashboardCache(env);
-  if (cache && await hasActiveDashboardMarker(cache, env, "mutation-pending", DASHBOARD_MUTATION_LEASE_MS)) return false;
-  let metadata = cache ? await readSharedDashboardMetadata(cache, env) : null;
-  let snapshot = null;
-  if (globalThis.__dashboardRowsCache?.key === cacheKey) {
-    const local = globalThis.__dashboardRowsCache;
-    snapshot = { records: local.records, duplicateRecords: local.duplicateRecords || local.records,
-      tableNames: local.tableNames || [], revision: local.revision || "", updatedAt: Number(local.updatedAt || 0) };
-  }
-  if (!metadata && !snapshot) {
-    const durable = await readDurableDashboardSnapshot(env);
-    if (durable) {
-      snapshot = durable;
-      if (cache) await publishDurableSnapshotToRegion(cache, env, durable);
-      metadata = { recordCount: durable.records.length, updatedAt: durable.updatedAt, revision: durable.revision, tableNames: durable.tableNames };
-    }
-  }
-  let tableNames = metadata?.tableNames;
-  if (!Array.isArray(tableNames) || !tableNames.length) {
-    if (!snapshot) snapshot = cache ? await readSharedDashboardSnapshot(cache, dashboardCacheRequest(env)) : null;
-    tableNames = snapshot?.tableNames || [];
-    if (cache && tableNames.length && metadata) {
-      metadata = { ...metadata, tableNames };
-      await writeSharedDashboardMetadata(cache, env, metadata);
-    }
-  }
-  if (!tableNames.length || (snapshot && !Array.isArray(snapshot.records))) return false;
-
-  const stateRequest = cache ? dashboardCacheRequest(env, "incremental-state-v2") : null;
-  const lockRequest = cache ? dashboardCacheRequest(env, "incremental-lock") : null;
-  const now = Date.now();
-  if (cache) {
-    const stateResponse = await cache.match(stateRequest);
-    const state = stateResponse ? await stateResponse.json().catch(() => ({})) : {};
-    if (!force && !Number(state.nextTableIndex || 0) && now - Number(state.checkedAt || 0) < DASHBOARD_DELTA_CHECK_MS) return false;
-    if (await hasActiveDashboardMarker(cache, env, "incremental-lock", DASHBOARD_DELTA_LEASE_MS)) return false;
-  }
-
-  const lease = { startedAt: now, leaseId: `${now}-${Math.random().toString(36).slice(2)}` };
-  if (cache) {
-    await cache.put(lockRequest, new Response(JSON.stringify(lease), {
-      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": `public, max-age=${Math.ceil(DASHBOARD_DELTA_LEASE_MS / 1000)}` },
-    }));
-    const acquired = await cache.match(lockRequest);
-    const currentLease = acquired ? await acquired.json().catch(() => ({})) : {};
-    if (currentLease.leaseId !== lease.leaseId) return false;
-  }
-
+  const lease = await acquireDashboardProgress(env, force);
+  if (!lease) return false;
   try {
-    const stateResponse = cache ? await cache.match(stateRequest) : null;
-    const state = stateResponse ? await stateResponse.json().catch(() => ({})) : {};
+    const state = lease.state;
+    const now = Date.now();
+    let snapshot = await readDurableDashboardSnapshot(env);
+    if (!snapshot && cache) snapshot = await readSharedDashboardSnapshot(cache, dashboardCacheRequest(env));
+    if (!snapshot || !Array.isArray(snapshot.tableNames) || !snapshot.tableNames.length) return false;
+    const metadata = snapshot;
+    const tableNames = snapshot.tableNames;
     // Cada pestaña guarda su propio cursor de inicio. Así se captura una edición
     // hecha mientras se consulta otra hoja y no se repiten minutos de cambios.
     const checkedAtByTable = { ...(state.checkedAtByTable || {}) };
@@ -911,9 +910,7 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
     // Como usamos una ventana de solapamiento, SeaTable puede devolver varias
     // veces una fila reciente. No reescribir el snapshot si su contenido no cambió.
     if (!changedRows.length) {
-      if (cache) await cache.put(stateRequest, new Response(JSON.stringify(nextState), {
-        headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
-      }));
+      await saveDashboardProgress(env, lease, nextState); lease.saved = true;
       return false;
     }
     if (!snapshot) snapshot = cache ? await readSharedDashboardSnapshot(cache, dashboardCacheRequest(env)) : null;
@@ -933,7 +930,7 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
       // Si alguien publicó una fila durante la consulta a SeaTable, partir de
       // la copia más nueva para no sobrescribir ese cambio con una versión vieja.
       const latestSnapshot = cache ? await readSharedDashboardSnapshot(cache, dashboardCacheRequest(env)) : null;
-      if (latestSnapshot && latestSnapshot.revision !== snapshot.revision) snapshot = latestSnapshot;
+      if (latestSnapshot && Number(latestSnapshot.updatedAt || 0) > Number(snapshot.updatedAt || 0)) snapshot = latestSnapshot;
       const allRows = [
         ...(snapshot.duplicateRecords || snapshot.records),
         ...snapshot.records.filter((record) => !String(record.O || "").trim()),
@@ -945,9 +942,7 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
         return !current || (activityTime(incoming) >= activityTime(current) && !dashboardRecordsEqual(current, incoming));
       });
       if (!changedRows.length) {
-        if (cache) await cache.put(stateRequest, new Response(JSON.stringify(nextState), {
-          headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
-        }));
+        await saveDashboardProgress(env, lease, nextState); lease.saved = true;
         return false;
       }
       const changedIds = new Set(changedRows.filter(({ row }) => row._id)
@@ -967,6 +962,7 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
         revision: `${updatedAt}-${Math.random().toString(36).slice(2)}`,
         updatedAt,
       };
+      await writeDurableDashboardSnapshot(env, updated, true);
       globalThis.__dashboardRowsCache = { key: cacheKey, ...updated, expiresAt: updatedAt + 60_000 };
       if (cache) {
         await cache.put(dashboardCacheRequest(env), new Response(JSON.stringify(updated), {
@@ -977,21 +973,22 @@ async function refreshDashboardDelta(env, { force = false } = {}) {
           headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
         }));
       }
-      await scheduleDurableDashboardSnapshot(null, env, updated);
     }
-    if (cache) await cache.put(stateRequest, new Response(JSON.stringify(nextState), {
-      headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" },
-    }));
+    await saveDashboardProgress(env, lease, nextState); lease.saved = true;
     return changedRows.length > 0;
   } catch (error) {
     console.warn("No se pudo consultar el delta de SeaTable:", error?.message || error);
+    if (/HTTP 429/.test(String(error?.message || error))) {
+      try {
+        await saveDashboardProgress(env, lease, { ...lease.state, retryAt: Date.now() + 120_000 });
+        lease.saved = true;
+      } catch (_) {}
+    }
     // No marcar el cursor como actualizado; el siguiente sondeo reintentará.
     throw error;
   } finally {
-    if (cache) {
-      const response = await cache.match(lockRequest);
-      const current = response ? await response.json().catch(() => ({})) : {};
-      if (current.leaseId === lease.leaseId) await cache.delete(lockRequest).catch(() => {});
+    if (!lease.saved) {
+      try { await saveDashboardProgress(env, lease, lease.state); } catch (_) {}
     }
   }
 }
@@ -1059,9 +1056,9 @@ async function readChangedSeaTableRows(env, tableNames, checkedAtByTable, defaul
 export async function reconcileDashboardAfterOPASearch(env, records, context = null) {
   const cache = getSharedDashboardCache(env);
   if (!cache || !Array.isArray(records) || !records.length) return false;
-  const stateRequest = dashboardCacheRequest(env, "incremental-state-v2");
-  const stateResponse = await cache.match(stateRequest);
-  const state = stateResponse ? await stateResponse.json().catch(() => ({})) : {};
+  const lease = await acquireDashboardProgress(env, true);
+  if (!lease) return false;
+  const state = lease.state;
   const checkedAtByTable = { ...(state.checkedAtByTable || {}) };
   let rewound = false;
   for (const record of records) {
@@ -1080,12 +1077,8 @@ export async function reconcileDashboardAfterOPASearch(env, records, context = n
       rewound = true;
     }
   }
+  await saveDashboardProgress(env, lease, { ...state, nextTableIndex: rewound ? 0 : state.nextTableIndex, checkedAtByTable });
   if (!rewound) return false;
-  await cache.put(stateRequest, new Response(JSON.stringify({
-    ...state,
-    checkedAt: Number(state.checkedAt || Date.now()),
-    checkedAtByTable,
-  }), { headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "public, max-age=86400" } }));
 
   const refresh = () => refreshDashboardDelta(env, { force: true });
   if (typeof context?.waitUntil === "function") {
@@ -1152,8 +1145,7 @@ export async function requestDashboardRefresh(env, context = null) {
   }
   await refreshDashboardDelta(env, { force: true });
   const current = (cache ? await readSharedDashboardMetadata(cache, env) : null) || metadata;
-  const progress = cache ? await cache.match(dashboardCacheRequest(env, "incremental-state-v2")) : null;
-  const state = progress ? await progress.json() : {};
+  const state = await readDashboardProgress(env);
   return { totalRegistros: Number(current.recordCount || 0), updatedAt: Number(current.updatedAt || 0), refreshing: Number(state.nextTableIndex || 0) > 0 };
 }
 
