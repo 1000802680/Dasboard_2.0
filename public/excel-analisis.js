@@ -187,10 +187,20 @@
     bars("status-chart", countBy(list,"status"), list.length);
     bars("project-chart", countBy(list,"project"), list.length);
     renderMatrix(list);
+    renderDetail(list);
+  }
+  let detailSource = [];
+  const detailKeys = ["brand", "project", "type", "status"];
+  function renderDetail(list) {
+    detailSource = list;
+    const search = normalize(byId("detail-opa").value);
+    const filtered = list.filter(r => (!search || normalize(r.opa).includes(search)) &&
+      detailKeys.every(key => !byId("detail-" + key).value || r[key] === byId("detail-" + key).value));
+    byId("detail-count").textContent = filtered.length.toLocaleString("es") + " OPAs encontradas";
     const table = element("table"), head = element("thead"), hr = element("tr"), body = element("tbody");
     ["OPA","Marca","Proyecto","Tipo de producto","Estado"].forEach(h => hr.append(element("th", h)));
     head.append(hr);
-    list.slice(0,detailLimit).forEach(r => {
+    filtered.slice(0,detailLimit).forEach(r => {
       const tr = element("tr");
       [r.opa,r.brand,r.project,r.type,r.status].forEach(v => tr.append(element("td",v)));
       body.append(tr);
@@ -198,13 +208,29 @@
     table.append(head,body);
     const detail = byId("detail");
     detail.replaceChildren(table);
-    if (list.length > detailLimit) {
-      const more = element("button", "Mostrar más (" + (list.length-detailLimit).toLocaleString("es") + " restantes)", "excel-more");
+    if (filtered.length > detailLimit) {
+      const more = element("button", "Mostrar más (" + (filtered.length-detailLimit).toLocaleString("es") + " restantes)", "excel-more");
       more.type = "button";
-      more.onclick = () => { detailLimit += 100; render(); };
+      more.onclick = () => { detailLimit += 100; renderDetail(detailSource); };
       detail.append(more);
     }
   }
+  function fillDetailFilters() {
+    const labels = { brand:"Todas las marcas", project:"Todos los proyectos", type:"Todos los tipos", status:"Todos los estados" };
+    detailKeys.forEach(key => {
+      const select = byId("detail-" + key), previous = select.value;
+      fillSelect("detail-" + key, labels[key], rows.map(r => r[key]));
+      if ([...select.options].some(option => option.value === previous)) select.value = previous;
+    });
+  }
+  function changeDetail() { detailLimit = 100; renderDetail(detailSource); }
+  byId("detail-opa").addEventListener("input", changeDetail);
+  detailKeys.forEach(key => byId("detail-" + key).addEventListener("change", changeDetail));
+  byId("detail-clear").onclick = () => {
+    byId("detail-opa").value = "";
+    detailKeys.forEach(key => { byId("detail-" + key).value = ""; });
+    changeDetail();
+  };
   ["sheet","brand","project","type"].forEach(id => byId(id).addEventListener("change", () => { detailLimit = 100; render(); }));
   byId("group").addEventListener("change", () => {
     const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
@@ -217,10 +243,40 @@
       fillSelect("brand", "Todas las marcas", rows.map(r => r.brand));
       fillSelect("project", "Todos los proyectos", rows.map(r => r.project));
       fillSelect("type", "Todos los tipos", rows.map(r => r.type));
+      fillDetailFilters();
       byId("results").hidden = false;
       render();
   }
   let localFiles = [];
+  let db, writes = Promise.resolve();
+  function openStorage() {
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("dashboard-excel-local", 1);
+      request.onupgradeneeded = () => request.result.createObjectStore("session");
+      request.onsuccess = () => { db = request.result; resolve(); };
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("El almacenamiento está ocupado."));
+    });
+  }
+  function readStorage() {
+    return new Promise((resolve, reject) => {
+      const request = db.transaction("session", "readonly").objectStore("session").get("files");
+      request.onsuccess = () => resolve(request.result || []);
+      request.onerror = () => reject(request.error);
+    });
+  }
+  function saveLocal() {
+    const snapshot = localFiles.slice();
+    writes = writes.catch(() => {}).then(() => new Promise((resolve, reject) => {
+      if (!db) { reject(new Error("Almacenamiento local no disponible.")); return; }
+      const transaction = db.transaction("session", "readwrite");
+      transaction.objectStore("session").put(snapshot, "files");
+      transaction.oncomplete = resolve;
+      transaction.onerror = () => reject(transaction.error);
+      transaction.onabort = () => reject(transaction.error || new Error("Guardado interrumpido."));
+    }));
+    writes.catch(() => message("No se pudieron guardar los Excel en este navegador. Revisa el espacio disponible.", true));
+  }
   function drawLocalFiles() {
     const box = byId("library-list");
     box.replaceChildren();
@@ -231,7 +287,7 @@
       line.append(element("span", item.file.name + " · " + item.parsed.rows.length.toLocaleString("es") + " OPAs"));
       const remove = element("button", "Quitar");
       remove.type = "button";
-      remove.onclick = () => { localFiles.splice(index, 1); updateLocal(); };
+      remove.onclick = () => { localFiles.splice(index, 1); updateLocal(); saveLocal(); };
       line.append(remove); box.append(line);
     });
   }
@@ -244,8 +300,22 @@
     showFiles(localFiles.map(item => item.parsed));
     message(localFiles.length + " Excel · " + rows.length.toLocaleString("es") + " OPAs únicas en esta sesión.");
   }
-  byId("clear").onclick = () => { ++loadNumber; localFiles = []; updateLocal(); };
+  byId("clear").onclick = () => { ++loadNumber; localFiles = []; updateLocal(); saveLocal(); };
   drawLocalFiles();
+  byId("file").disabled = true;
+  byId("clear").disabled = true;
+  (async () => {
+    try {
+      await openStorage();
+      localFiles = await readStorage();
+      updateLocal();
+    } catch (_) {
+      message("El navegador no permite guardar los Excel localmente. Podrás analizarlos durante esta visita.", true);
+    } finally {
+      byId("file").disabled = false;
+      byId("clear").disabled = !localFiles.length;
+    }
+  })();
   byId("file").addEventListener("change", async event => {
     const files = [...event.target.files];
     if (!files.length) return;
@@ -267,6 +337,7 @@
         if (!localFiles.some(old => old.file.name === item.file.name && old.file.size === item.file.size && old.file.lastModified === item.file.lastModified)) localFiles.push(item);
       }
       updateLocal();
+      saveLocal();
       if (errors.length) message(errors.join(" · "), true);
     } catch (error) {
       if (current === loadNumber) message(error.message || "No se pudo leer el archivo.", true);

@@ -4140,7 +4140,7 @@
       <p id="excel-message" class="excel-message" role="status">Selecciona uno o varios archivos para analizarlos en este navegador.</p>
       <section class="excel-library">
         <h3>Archivos de esta sesión</h3>
-        <p>Los archivos se mantienen mientras esta página esté abierta. El guardado compartido está pendiente.</p>
+        <p>Los archivos se guardan en este navegador y se recuperan al volver a abrir la página. El guardado compartido está pendiente.</p>
         <div class="excel-library-actions"><button type="button" id="excel-clear">Quitar todos</button></div>
         <div id="excel-library-list" class="excel-library-list" aria-live="polite"></div>
       </section>
@@ -4163,7 +4163,19 @@
           </label>
           <div id="excel-matrix" class="excel-matrix"></div>
         </section>
-        <section class="excel-table-panel"><h3>Detalle de OPAs únicas</h3><div id="excel-detail"></div></section>
+        <section class="excel-table-panel">
+          <h3>Detalle de OPAs únicas</h3>
+          <div class="excel-detail-filters">
+            <label>OPA<input id="excel-detail-opa" type="search" placeholder="Buscar OPA…"></label>
+            <label>Marca<select id="excel-detail-brand"></select></label>
+            <label>Proyecto<select id="excel-detail-project"></select></label>
+            <label>Tipo de producto<select id="excel-detail-type"></select></label>
+            <label>Estado<select id="excel-detail-status"></select></label>
+            <button type="button" id="excel-detail-clear">Limpiar filtros</button>
+          </div>
+          <p id="excel-detail-count" role="status"></p>
+          <div id="excel-detail"></div>
+        </section>
       </div>
     </section>
   </div>
