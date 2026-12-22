@@ -5649,7 +5649,9 @@
             // atrasado de otra región/isolate, aunque la respuesta no marque
             // explícitamente una sincronización pendiente.
             const incomingNotOlder = !localSnapshotTs || (incomingSnapshotTs > 0 && incomingSnapshotTs >= localSnapshotTs);
-            if (incomingNotOlder || !Array.isArray(datos) || !datos.length) {
+            // Una copia pendiente puede venir vacía durante el primer arranque.
+            // Conserva los registros visibles hasta recibir una copia confirmada.
+            if (!refreshPending && (incomingNotOlder || !Array.isArray(datos) || !datos.length)) {
               datos = incomingRecords;
             }
             _dashboardRefreshPending = refreshPending;
@@ -14333,6 +14335,10 @@
           if (!_ultimoEtag) {
             _ultimoEtag = nuevoEtag;
             try { localStorage.setItem(ETAG_STORAGE_KEY, nuevoEtag); } catch(_){}
+            if ((!Array.isArray(datos) || !datos.length) && Number(resp.totalFilas || 0) > 0) {
+              setTimeout(function() { try { cargarDatos(); } catch(_) {} }, 0);
+              return;
+            }
             // Seed inicial exitoso → actualizar reloj y SALIR. No recargar.
             try { if (resp.fechaActualizacion) _actualizarSyncConfirmado(resp.fechaActualizacion, resp.totalFilas); } catch(_){}
             return;

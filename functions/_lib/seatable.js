@@ -621,7 +621,7 @@ async function readDurableDashboardSnapshot(env) {
     const object = await bucket.get(await dashboardSnapshotObjectKey(env));
     if (!object) return null;
     const snapshot = await object.json();
-    if (snapshot.version !== DASHBOARD_DATA_VERSION || !Array.isArray(snapshot.records) || !Array.isArray(snapshot.tableNames)) return null;
+    if (snapshot.version !== DASHBOARD_DATA_VERSION || !Array.isArray(snapshot.records) || !snapshot.records.length || !Array.isArray(snapshot.tableNames)) return null;
     return snapshot;
   } catch (error) {
     console.warn("No se pudo leer la copia persistente del dashboard:", error?.message || error);
@@ -688,7 +688,7 @@ async function readSharedDashboardSnapshot(cache, request) {
     const response = await cache.match(request);
     if (!response) return null;
     const snapshot = await response.json();
-    return Array.isArray(snapshot.records) && Array.isArray(snapshot.tableNames) ? snapshot : null;
+    return Array.isArray(snapshot.records) && snapshot.records.length && Array.isArray(snapshot.tableNames) ? snapshot : null;
   } catch (_) { return null; }
 }
 function dashboardSnapshotMetadataRequest(env) {
@@ -701,7 +701,7 @@ async function readSharedDashboardMetadata(cache, env) {
     const response = await cache.match(dashboardSnapshotMetadataRequest(env));
     if (!response) return null;
     const metadata = await response.json();
-    return Number.isFinite(Number(metadata.updatedAt)) && Number.isFinite(Number(metadata.recordCount)) ? metadata : null;
+    return Number.isFinite(Number(metadata.updatedAt)) && Number(metadata.recordCount) > 0 ? metadata : null;
   } catch (_) { return null; }
 }
 
@@ -754,7 +754,7 @@ async function readDurableDashboardMetadata(env) {
     if (!head) return null;
     const custom = head.customMetadata || {};
     const updatedAt = Number(custom.snapshotAt) || Number(head.uploaded?.getTime?.()) || 0;
-    if (!updatedAt) return null;
+    if (!updatedAt || !Number(custom.recordCount)) return null;
     return { recordCount: Number(custom.recordCount) || 0, updatedAt, revision: String(custom.revision || ""), contentHash: String(custom.contentHash || "") };
   } catch (_) { return null; }
 }
@@ -1096,6 +1096,52 @@ export async function reconcileDashboardAfterOPASearch(env, records, context = n
 // detecta la nueva versión cuando termina el escaneo en segundo plano.
 // Construye la primera copia en grupos de hojas.
 async function advanceDashboardBootstrap(env) {
+  const bucket = env.DASHBOARD_EXCEL;
+  if (!bucket) return advanceDashboardBootstrapRegional(env);
+
+  // El progreso inicial debe sobrevivir a los cambios de región y de instancia.
+  // El prefijo del dashboard es independiente del de los análisis Excel.
+  const key = `${await dashboardSnapshotObjectKey(env)}.bootstrap`;
+  const previous = await bucket.get(key);
+  const saved = previous ? await previous.json() : {};
+  if (Number(saved.leaseUntil || 0) > Date.now()) return;
+  const lease = { ...saved, leaseUntil: Date.now() + DASHBOARD_DELTA_LEASE_MS };
+  const acquired = await bucket.put(key, JSON.stringify(lease), {
+    onlyIf: previous ? { etagMatches: previous.etag } : new Headers({ "If-None-Match": "*" }),
+  });
+  if (!acquired) return;
+  try {
+    const state = Array.isArray(saved.tableNames) && Array.isArray(saved.rows)
+      ? { tableNames: saved.tableNames, next: Number(saved.next || 0), rows: saved.rows }
+      : { tableNames: await discoverTableNames(env), next: 0, rows: [] };
+    const end = Math.min(state.next + 2, state.tableNames.length);
+    const columns = getColumnMap(env);
+    const schemas = new Map();
+    await forEachSeaTableRow(env, (row, tableName) => {
+      if (!schemas.has(tableName)) schemas.set(tableName, getSourceKeyMap(row, columns));
+      state.rows.push(toInternalRecord(row, tableName, schemas.get(tableName)));
+    }, state.tableNames.slice(state.next, end));
+    state.next = end;
+    if (end < state.tableNames.length) {
+      await bucket.put(key, JSON.stringify({ ...state, leaseUntil: 0 }), { onlyIf: { etagMatches: acquired.etag } });
+      return;
+    }
+    if (!state.rows.length) throw new Error("SeaTable no devolvió registros para construir la copia del dashboard.");
+    const updatedAt = Date.now();
+    const snapshot = { records: deduplicateLatestOPA(state.rows),
+      duplicateRecords: state.rows.filter((row) => String(row.O || "").trim()),
+      tableNames: state.tableNames, revision: String(updatedAt), updatedAt };
+    await writeDurableDashboardSnapshot(env, snapshot, true);
+    const cache = getSharedDashboardCache(env);
+    if (cache) await publishDurableSnapshotToRegion(cache, env, snapshot);
+    await bucket.delete(key);
+  } catch (error) {
+    try { await bucket.put(key, JSON.stringify({ ...saved, leaseUntil: 0 }), { onlyIf: { etagMatches: acquired.etag } }); } catch (_) {}
+    throw error;
+  }
+}
+
+async function advanceDashboardBootstrapRegional(env) {
   const cache = getSharedDashboardCache(env);
   if (!cache) throw new Error("La copia compartida de Cloudflare no está disponible.");
   const stateKey = dashboardCacheRequest(env, "bootstrap-progress");
@@ -1140,7 +1186,7 @@ export async function requestDashboardRefresh(env, context = null) {
   const metadata = (cache ? await readSharedDashboardMetadata(cache, env) : null) || await readDurableDashboardMetadata(env);
   if (!metadata) {
     await advanceDashboardBootstrap(env);
-    const current = cache ? await readSharedDashboardMetadata(cache, env) : null;
+    const current = (cache ? await readSharedDashboardMetadata(cache, env) : null) || await readDurableDashboardMetadata(env);
     return { totalRegistros: Number(current?.recordCount || 0), updatedAt: Number(current?.updatedAt || 0), refreshing: !current };
   }
   await refreshDashboardDelta(env, { force: true });
