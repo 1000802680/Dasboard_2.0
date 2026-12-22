@@ -223,6 +223,10 @@
   function renderDetail(list) {
     detailSource = list;
     const search = normalize(byId("detail-opa").value);
+    const availableStatuses = list.filter(r => (!search || normalize(r.opa).includes(search)) &&
+      detailKeys.filter(key => key !== "status").every(key => !byId("detail-" + key).value || r[key] === byId("detail-" + key).value))
+      .map(r => r.status).filter(Boolean);
+    fillSelect("detail-status", "Todos los estados", availableStatuses);
     const filtered = list.filter(r => (!search || normalize(r.opa).includes(search)) &&
       detailKeys.every(key => !byId("detail-" + key).value || r[key] === byId("detail-" + key).value));
     byId("detail-count").textContent = filtered.length.toLocaleString("es") + " OPAs encontradas";
