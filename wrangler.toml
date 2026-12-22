@@ -5,7 +5,6 @@ compatibility_date = "2026-10-20"
 [ai]
 binding = "AI"
 
-# Activar solo después de crear el bucket R2 dashboard-excel-index.
-# [[r2_buckets]]
-# binding = "DASHBOARD_EXCEL"
-# bucket_name = "dashboard-excel-index"
+[[r2_buckets]]
+binding = "DASHBOARD_EXCEL"
+bucket_name = "dashboard-excel-index"
