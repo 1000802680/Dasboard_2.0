@@ -3734,6 +3734,9 @@
       <button id="btn-tab-analisis" type="button" class="tab-btn" data-tab="dias" onclick="cambiarTab('dias')">
         📅 Análisis por Días
       </button>
+      <button id="btn-tab-excel" type="button" class="tab-btn" data-tab="excel" onclick="cambiarTab('excel')">
+        📗 Análisis de datos Excel
+      </button>
       <button id="btn-tab-busqueda" type="button" class="tab-btn" data-tab="busqueda" onclick="cambiarTab('busqueda')">
         🔎 Búsqueda de OPA
       </button>
@@ -4126,6 +4129,38 @@
        CONTENEDOR TAB 2 — ANÁLISIS POR DÍAS
        (nueva pestaña: tarjetas 4 + filtro últimos N días + tabla matriz día × 8 estados)
   ========================= -->
+
+  <div id="tab-excel" class="tab-content">
+    <section class="excel-analysis" aria-labelledby="excel-title">
+      <header class="excel-hero">
+        <div><span class="excel-eyebrow">Análisis de archivos</span><h2 id="excel-title">Análisis de datos Excel</h2>
+          <p>Carga un archivo para ver sus OPAs únicas, estados y proyectos.</p></div>
+        <label class="excel-upload">📂 Seleccionar Excel<input id="excel-file" type="file" accept=".xlsx,.xls,.xlsm,.xlsb,.ods,.csv"></label>
+      </header>
+      <p id="excel-message" class="excel-message" role="status">Selecciona un archivo. Se analiza en este navegador.</p>
+      <div id="excel-results" hidden>
+        <div class="excel-filters">
+          <label>Hoja<select id="excel-sheet"></select></label>
+          <label>Marca<select id="excel-brand"></select></label>
+          <label>Proyecto<select id="excel-project"></select></label>
+          <label>Tipo de producto<select id="excel-type"></select></label>
+        </div>
+        <div id="excel-cards" class="excel-cards"></div>
+        <div class="excel-panels">
+          <section><h3>Avance por estado</h3><div id="excel-status-chart"></div></section>
+          <section><h3>Resumen por proyecto</h3><div id="excel-project-chart"></div></section>
+        </div>
+        <section class="excel-table-panel">
+          <h3>Avance por grupo y estado</h3>
+          <label class="excel-group-label">Agrupar por
+            <select id="excel-group"><option value="project">Proyecto</option><option value="brand">Marca</option><option value="type">Tipo de producto</option></select>
+          </label>
+          <div id="excel-matrix" class="excel-matrix"></div>
+        </section>
+        <section class="excel-table-panel"><h3>Detalle de OPAs únicas</h3><div id="excel-detail"></div></section>
+      </div>
+    </section>
+  </div>
 
   <div id="tab-analisis-dias" class="tab-content">
 
@@ -9817,8 +9852,9 @@
         const tBusq = document.getElementById('tab-busqueda');
         const tHist = document.getElementById('tab-historial');
         const tRegistros = document.getElementById('tab-registros');
+        const tExcel = document.getElementById('tab-excel');
         // Remover active de todos
-        [tDash, tDias, tBusq, tHist, tRegistros].forEach(function(t) {
+        [tDash, tDias, tBusq, tHist, tRegistros, tExcel].forEach(function(t) {
           try { if (t) t.classList.remove('active'); } catch(_) {}
         });
         if (tabKey === 'dashboard') {
@@ -9827,6 +9863,8 @@
           if (window.__dashboardVistaPendiente) {
             try { actualizarDashboard(); } catch(_) {}
           }
+        } else if (tabKey === 'excel') {
+          if (tExcel) tExcel.classList.add('active');
         } else if (tabKey === 'dias') {
           if (tDias) tDias.classList.add('active');
           setTimeout(function(){
@@ -14618,5 +14656,7 @@
 
   </script>
 
+  <link rel="stylesheet" href="/excel-analisis.css">
+  <script src="/excel-analisis.js" defer></script>
 </body>
 </html>

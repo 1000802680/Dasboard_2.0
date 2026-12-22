@@ -1,0 +1,237 @@
+(() => {
+  "use strict";
+  const byId = id => document.getElementById("excel-" + id);
+  const normalize = value => String(value ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const text = value => String(value ?? "").trim();
+  const validOPA = value => !!text(value) && !["NA", "SINOPA", "NINGUNO", "NINGUNA"].includes(normalize(value)) && text(value) !== "-";
+  const stages = [
+    "Concepto Enviado", "Concepto Aprobado", "Pre-Producción Enviada",
+    "Pre-Producción Aprobada", "Fotos de Producción Enviada",
+    "Fotos de Producción Aprobada", "Muestras Finales Enviadas",
+    "Aprobada / Cerrada", "Cancelado"
+  ];
+  const aliases = {
+    opa: ["NUMERODEOPA", "NUMEROOPA", "NUMEROOFOPA", "NUMOPA", "NOOPA", "NROOPA", "OPA", "IDOPA", "CODIGOOPA"],
+    project: ["PROYECTO", "NOMBREDELPROYECTO", "PROJECT"],
+    brand: ["MARCA", "MARCACASALICENCIATARIA", "CASALICENCIATARIA", "LICENCIANTE"],
+    type: ["TIPODEPRODUCTO", "TIPOPRODUCTO", "PRODUCTTYPE"],
+    status: ["ESTADOPLATAFORMA", "ESTADODEPLATAFORMA", "ESTADO", "STATUS"],
+    product: ["NOMBREDEPRODUCTOENOPA", "NOMBREDEPRODUCTO", "PRODUCTO"],
+    modified: ["ULTIMAMODIFICACION", "FECHADEMODIFICACION", "MTIME", "MODIFIEDAT", "UPDATEDAT"]
+  };
+  const stageFields = ["CONCEPTOENVIADO", "CONCEPTOAPROBADO", "PREPRODUCCIONENVIADA", "PREPRODUCCIONAPROBADA",
+    "FOTOSDEPRODUCCIONENVIADA", "FOTOSDEPRODUCCIONAPROBADA", "MUESTRASFINALESENVIADAS", "APROBADACERRADA"];
+  function stageIndex(value) {
+    const n = normalize(value);
+    if (n.includes("CANCEL")) return 8;
+    if (n.includes("CERRAD") || n.includes("APROBACIONFINAL") || n.includes("APROBADAFINAL")) return 7;
+    if (n.includes("MUESTRASFINALES")) return 6;
+    const approved = n.includes("APROBAD");
+    const sent = n.includes("ENVIAD");
+    if (n.includes("FOTOS") && n.includes("PRODUCCION")) return approved ? 5 : 4;
+    if (n.includes("PREPRODUCCION")) return approved ? 3 : 2;
+    if (n.includes("CONCEPTO")) return approved ? 1 : (sent ? 0 : 0);
+    return -1;
+  }
+  function dateValue(value) {
+    const s = text(value);
+    const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (dmy) return Date.UTC(+dmy[3], +dmy[2]-1, +dmy[1]);
+    if (/^\d{4}-\d\d-\d\d/.test(s)) return Date.parse(s) || 0;
+    return 0;
+  }
+  function element(tag, value, className) {
+    const node = document.createElement(tag);
+    if (value != null) node.textContent = String(value);
+    if (className) node.className = className;
+    return node;
+  }
+  function message(value, error = false) {
+    byId("message").textContent = value;
+    byId("message").classList.toggle("error", error);
+  }
+  let rows = [], sheetNames = [], detailLimit = 100, loadNumber = 0;
+  let library;
+  function loadLibrary() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    if (!library) library = new Promise((resolve, reject) => {
+      const script = element("script");
+      script.src = "/xlsx.full.min.js";
+      script.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error("No se pudo abrir el lector de Excel."));
+      script.onerror = () => reject(new Error("No se pudo cargar el lector de Excel."));
+      document.head.appendChild(script);
+    }).catch(error => { library = null; throw error; });
+    return library;
+  }
+  function parseWorkbook(xlsx, buffer) {
+    const workbook = xlsx.read(buffer, { type:"array", cellDates:false });
+    const all = [], sheets = [], skipped = [];
+    for (const name of workbook.SheetNames) {
+      const matrix = xlsx.utils.sheet_to_json(workbook.Sheets[name], { header:1, raw:false, defval:"", blankrows:false });
+      let headerIndex = -1;
+      for (let i = 0; i < Math.min(30, matrix.length); i++) {
+        if (matrix[i].some(cell => aliases.opa.includes(normalize(cell)))) { headerIndex = i; break; }
+      }
+      if (headerIndex < 0) { skipped.push(name); continue; }
+      sheets.push(name);
+      const headers = matrix[headerIndex].map(normalize);
+      const index = Object.fromEntries(Object.entries(aliases).map(([key, options]) => [key, headers.findIndex(h => options.includes(h))]));
+      const dateIndexes = stageFields.map(h => headers.indexOf(h));
+      for (const cells of matrix.slice(headerIndex + 1)) {
+        const get = key => index[key] >= 0 ? text(cells[index[key]]) : "";
+        const opa = get("opa");
+        if (!validOPA(opa)) continue;
+        const status = get("status");
+        let rank = stageIndex(status), stageDate = 0;
+        const inferStage = rank < 0;
+        dateIndexes.forEach((col, i) => {
+          if (col >= 0 && text(cells[col]) && !["PENDIENTE", "N A", "-"].includes(text(cells[col]).toUpperCase())) {
+            const d = dateValue(cells[col]);
+            if (d) { stageDate = Math.max(stageDate, d); if (inferStage) rank = Math.max(rank, i); }
+          }
+        });
+        if (rank < 0 && stageDate) {
+          dateIndexes.forEach((col, i) => { if (col >= 0 && dateValue(cells[col])) rank = Math.max(rank, i); });
+        }
+        all.push({ opa, sheet:name, brand:get("brand") || name, project:get("project") || "Sin proyecto",
+          type:get("type") || "Sin tipo", product:get("product"), status:rank >= 0 ? stages[rank] : (status || "Sin estado"),
+          rank, modified:dateValue(get("modified")), stageDate });
+      }
+    }
+    const unique = new Map();
+    for (const row of all) {
+      const key = row.opa.toUpperCase().replace(/\s+/g, "");
+      const old = unique.get(key);
+      if (!old || (row.modified && old.modified && row.modified !== old.modified ? row.modified > old.modified
+          : row.stageDate !== old.stageDate && row.stageDate && old.stageDate ? row.stageDate > old.stageDate
+          : row.rank >= old.rank)) unique.set(key, row);
+    }
+    return { rows:[...unique.values()], sheets, skipped, total:all.length };
+  }
+  function fillSelect(id, label, values) {
+    const select = byId(id);
+    select.replaceChildren(new Option(label, ""));
+    [...new Set(values)].sort((a,b) => a.localeCompare(b, "es")).forEach(v => select.add(new Option(v,v)));
+  }
+  function countBy(list, key) {
+    const counts = new Map();
+    list.forEach(r => counts.set(r[key], (counts.get(r[key]) || 0) + 1));
+    return [...counts].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0], "es"));
+  }
+  function bars(target, entries, total) {
+    const box = byId(target);
+    box.replaceChildren();
+    if (!entries.length) { box.append(element("p", "Sin datos para estos filtros.")); return; }
+    entries.forEach(([label, count]) => {
+      const line = element("div", null, "excel-bar-row");
+      const track = element("div", null, "excel-bar-track");
+      const fill = element("div", null, "excel-bar-fill");
+      fill.style.width = (total ? count / total * 100 : 0) + "%";
+      track.append(fill);
+      line.append(element("span", label), track, element("strong", count.toLocaleString("es")));
+      box.append(line);
+    });
+  }
+  function renderMatrix(list) {
+    const group = byId("group").value;
+    const labels = countBy(list, group).map(([label]) => label);
+    const statuses = [...new Set(list.map(r => r.status))].sort((a,b) => {
+      const ai = stageIndex(a), bi = stageIndex(b);
+      return (ai < 0 ? 99 : ai) - (bi < 0 ? 99 : bi);
+    });
+    const counts = new Map();
+    list.forEach(row => {
+      const key = JSON.stringify([row[group], row.status]);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    const table = element("table"), head = element("thead"), header = element("tr"), body = element("tbody");
+    ["Grupo", ...statuses, "Total"].forEach(v => header.append(element("th", v)));
+    head.append(header);
+    labels.forEach(label => {
+      const line = element("tr");
+      let total = 0;
+      line.append(element("td", label));
+      statuses.forEach(status => {
+        const value = counts.get(JSON.stringify([label,status])) || 0;
+        total += value;
+        line.append(element("td", value.toLocaleString("es")));
+      });
+      line.append(element("td", total.toLocaleString("es")));
+      body.append(line);
+    });
+    table.append(head, body);
+    byId("matrix").replaceChildren(table);
+  }
+  function render() {
+    const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
+    const list = rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value));
+    const cancelled = list.filter(r => r.rank === 8).length;
+    const closed = list.filter(r => r.rank === 7).length;
+    const active = list.length - cancelled;
+    const cards = [
+      ["Proyectos", new Set(list.map(r => r.project).filter(p => p !== "Sin proyecto")).size, "#254bb7", "#eaf0ff"],
+      ["OPAs activas", active, "#2454cf", "#eaf1ff"],
+      ["En proceso", active-closed, "#b45309", "#fff5df"],
+      ["Aprobadas / cerradas", closed, "#087b43", "#e6f8ed"],
+      ["Canceladas", cancelled, "#b91c1c", "#fff0f0"]
+    ];
+    byId("cards").replaceChildren(...cards.map(([label,value,accent,tint]) => {
+      const card = element("div", null, "excel-card");
+      card.style.setProperty("--accent", accent); card.style.setProperty("--tint", tint);
+      card.append(element("small", label), element("strong", value.toLocaleString("es")));
+      return card;
+    }));
+    bars("status-chart", countBy(list,"status"), list.length);
+    bars("project-chart", countBy(list,"project"), list.length);
+    renderMatrix(list);
+    const table = element("table"), head = element("thead"), hr = element("tr"), body = element("tbody");
+    ["OPA","Marca","Proyecto","Tipo de producto","Estado"].forEach(h => hr.append(element("th", h)));
+    head.append(hr);
+    list.slice(0,detailLimit).forEach(r => {
+      const tr = element("tr");
+      [r.opa,r.brand,r.project,r.type,r.status].forEach(v => tr.append(element("td",v)));
+      body.append(tr);
+    });
+    table.append(head,body);
+    const detail = byId("detail");
+    detail.replaceChildren(table);
+    if (list.length > detailLimit) {
+      const more = element("button", "Mostrar más (" + (list.length-detailLimit).toLocaleString("es") + " restantes)", "excel-more");
+      more.type = "button";
+      more.onclick = () => { detailLimit += 100; render(); };
+      detail.append(more);
+    }
+  }
+  ["sheet","brand","project","type"].forEach(id => byId(id).addEventListener("change", () => { detailLimit = 100; render(); }));
+  byId("group").addEventListener("change", () => {
+    const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
+    renderMatrix(rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value)));
+  });
+  byId("file").addEventListener("change", async event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    const current = ++loadNumber;
+    byId("results").hidden = true;
+    message("Leyendo " + file.name + "…");
+    try {
+      const xlsx = await loadLibrary();
+      const parsed = parseWorkbook(xlsx, await file.arrayBuffer());
+      if (current !== loadNumber) return;
+      if (!parsed.rows.length) throw new Error("No se encontraron OPAs. Verifica que una hoja tenga la columna Número de OPA u OPA.");
+      rows = parsed.rows; sheetNames = parsed.sheets; detailLimit = 100;
+      fillSelect("sheet", "Todas las hojas", sheetNames);
+      fillSelect("brand", "Todas las marcas", rows.map(r => r.brand));
+      fillSelect("project", "Todos los proyectos", rows.map(r => r.project));
+      fillSelect("type", "Todos los tipos", rows.map(r => r.type));
+      message(file.name + " · " + parsed.total.toLocaleString("es") + " filas con OPA · " +
+        rows.length.toLocaleString("es") + " OPAs únicas · " + sheetNames.length + " hojas leídas" +
+        (parsed.skipped.length ? " · Hojas sin columna OPA omitidas: " + parsed.skipped.join(", ") : ""));
+      byId("results").hidden = false;
+      render();
+    } catch (error) {
+      if (current === loadNumber) message(error.message || "No se pudo leer el archivo.", true);
+    } finally {
+      if (current === loadNumber) event.target.value = "";
+    }
+  });
+})();
