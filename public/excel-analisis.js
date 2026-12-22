@@ -145,6 +145,34 @@
     [...new Set(values)].sort((a,b) => a.localeCompare(b, "es")).forEach(v => select.add(new Option(v,v)));
     if ([...select.options].some(option => option.value === previous)) select.value = previous;
   }
+  const globalFilterDefs = [
+    ["sheet", "Todas las hojas", "sheet"], ["brand", "Todas las marcas", "brand"],
+    ["project", "Todos los proyectos", "project"], ["type", "Todos los tipos", "type"]
+  ];
+  function refreshGlobalFilters() {
+    let eligible = rows;
+    for (const [id, label, key] of globalFilterDefs) {
+      fillSelect(id, label, eligible.map(row => row[key]));
+      const value = byId(id).value;
+      if (value) eligible = eligible.filter(row => row[key] === value);
+    }
+  }
+  async function copyOPA(value, button) {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(value);
+      else {
+        const input = element("textarea"); input.value = value;
+        input.style.position = "fixed"; input.style.opacity = "0"; document.body.append(input);
+        input.select();
+        if (!document.execCommand("copy")) throw new Error("El navegador bloqueó el copiado.");
+        input.remove();
+      }
+      button.textContent = "✓"; button.title = "OPA copiada";
+      setTimeout(() => { button.textContent = "⧉"; button.title = "Copiar número de OPA"; }, 1200);
+    } catch (_) {
+      button.title = "No se pudo copiar. Selecciona el número de OPA y cópialo.";
+    }
+  }
   function countBy(list, key) {
     const counts = new Map();
     list.forEach(r => counts.set(r[key], (counts.get(r[key]) || 0) + 1));
@@ -227,11 +255,13 @@
   }
   function renderDetail(list) {
     detailSource = list;
-    const search = normalize(byId("detail-opa").value);
-    const availableStatuses = list.filter(r => (!search || normalize(r.opa).includes(search)) &&
-      detailKeys.filter(key => key !== "status").every(key => !byId("detail-" + key).value || r[key] === byId("detail-" + key).value))
-      .map(r => r.status).filter(Boolean);
-    fillSelect("detail-status", "Todos los estados", availableStatuses);
+    let eligible = list;
+    const detailLabels = { brand:"Todas las marcas", project:"Todos los proyectos", type:"Todos los tipos", status:"Todos los estados" };
+    for (const key of detailKeys) {
+      fillSelect("detail-" + key, detailLabels[key], eligible.map(row => row[key]).filter(Boolean));
+      const value = byId("detail-" + key).value;
+      if (value) eligible = eligible.filter(row => row[key] === value);
+    }
     const filtered = filteredDetailRows(list);
     byId("download-report").disabled = !filtered.length;
     byId("detail-count").textContent = filtered.length.toLocaleString("es") + " OPAs encontradas";
@@ -240,7 +270,13 @@
     head.append(hr);
     filtered.slice(0,detailLimit).forEach(r => {
       const tr = element("tr");
-      [r.opa,r.brand,r.project,r.type,r.status].forEach(v => tr.append(element("td",v)));
+      const opaCell = element("td", null, "excel-opa-cell");
+      opaCell.append(element("span", r.opa));
+      const copy = element("button", "⧉", "excel-copy-opa");
+      copy.type = "button"; copy.title = "Copiar número de OPA"; copy.setAttribute("aria-label", "Copiar OPA " + r.opa);
+      copy.addEventListener("click", () => copyOPA(r.opa, copy));
+      opaCell.append(copy); tr.append(opaCell);
+      [r.brand,r.project,r.type,r.status].forEach(v => tr.append(element("td",v)));
       body.append(tr);
     });
     table.append(head,body);
@@ -278,14 +314,6 @@
   byId("opa-search").addEventListener("keydown", event => {
     if (event.key === "Enter") { event.preventDefault(); renderOPASearch(); }
   });
-  function fillDetailFilters() {
-    const labels = { brand:"Todas las marcas", project:"Todos los proyectos", type:"Todos los tipos", status:"Todos los estados" };
-    detailKeys.forEach(key => {
-      const select = byId("detail-" + key), previous = select.value;
-      fillSelect("detail-" + key, labels[key], rows.map(r => r[key]));
-      if ([...select.options].some(option => option.value === previous)) select.value = previous;
-    });
-  }
   function changeDetail() { detailLimit = 100; renderDetail(detailSource); }
   byId("detail-opa").addEventListener("input", changeDetail);
   detailKeys.forEach(key => byId("detail-" + key).addEventListener("change", changeDetail));
@@ -322,7 +350,7 @@
       button.disabled = !filteredDetailRows(detailSource).length;
     }
   });
-  ["sheet","brand","project","type"].forEach(id => byId(id).addEventListener("change", () => { detailLimit = 100; render(); }));
+  ["sheet","brand","project","type"].forEach(id => byId(id).addEventListener("change", () => { detailLimit = 100; refreshGlobalFilters(); render(); }));
   byId("group").addEventListener("change", () => {
     const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
     renderMatrix(rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value)));
@@ -330,11 +358,7 @@
   function showFiles(files) {
       rows = dedupeRows(files.flatMap(f => f.rows));
       sheetNames = [...new Set(files.flatMap(f => f.sheets))]; detailLimit = 100;
-      fillSelect("sheet", "Todas las hojas", sheetNames);
-      fillSelect("brand", "Todas las marcas", rows.map(r => r.brand));
-      fillSelect("project", "Todos los proyectos", rows.map(r => r.project));
-      fillSelect("type", "Todos los tipos", rows.map(r => r.type));
-      fillDetailFilters();
+      refreshGlobalFilters();
       byId("results").hidden = false;
       renderOPASearch();
       render();

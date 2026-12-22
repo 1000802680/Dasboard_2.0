@@ -26,6 +26,10 @@
 .excel-table-panel table { width:100%; border-collapse:collapse; font-size:13px; }
 .excel-table-panel th,.excel-table-panel td { text-align:left; padding:10px; border-bottom:1px solid #e2e8f0; }
 .excel-table-panel th { color:#294978; background:#edf4ff; }
+.excel-opa-cell { display:flex; align-items:center; gap:8px; }
+.excel-copy-opa { flex:0 0 auto; padding:4px 8px; border:1px solid #bed0ee; border-radius:8px; background:#edf4ff; color:#2146a0; cursor:pointer; }
+.excel-copy-opa:hover,.excel-more:hover { background:#dce9ff; }
+.excel-more:disabled { opacity:.55; cursor:not-allowed; }
 .excel-more { margin-top:12px; padding:9px 14px; border:1px solid #bed0ee; border-radius:9px; background:#edf4ff; color:#2146a0; cursor:pointer; }
 #excel-results[hidden] { display:none; }
 #excel-results:not([hidden]) { display:grid; gap:18px; }
