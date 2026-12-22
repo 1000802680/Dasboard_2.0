@@ -64,10 +64,37 @@
     return library;
   }
   function parseWorkbook(xlsx, buffer) {
-    const workbook = xlsx.read(buffer, { type:"array", cellDates:false });
+    let sheetData;
+    try {
+      const workbook = xlsx.read(buffer, { type:"array", cellDates:false });
+      sheetData = workbook.SheetNames.map(name => ({
+        name, matrix:xlsx.utils.sheet_to_json(workbook.Sheets[name], { header:1, raw:false, defval:"", blankrows:false })
+      }));
+    } catch (excelError) {
+      // SeaTable exports are ZIP archives containing content.json, even when named .xlsx.
+      let content;
+      try {
+        const archive = xlsx.CFB.read(new Uint8Array(buffer), { type:"array" });
+        const entry = xlsx.CFB.find(archive, "content.json");
+        if (!entry?.content) throw excelError;
+        content = JSON.parse(new TextDecoder("utf-8").decode(entry.content));
+      } catch (_) { throw new Error("El archivo no es un Excel válido ni una exportación reconocida de SeaTable."); }
+      if (!Array.isArray(content.tables)) throw new Error("La exportación de SeaTable no contiene tablas.");
+      sheetData = content.tables.filter(table => Array.isArray(table.columns) &&
+        table.columns.some(col => aliases.opa.includes(normalize(col.name)))).map(table => {
+        const columns = table.columns.filter(col => Object.values(aliases).some(names => names.includes(normalize(col.name))) ||
+          stageFields.includes(normalize(col.name)));
+        const matrix = [columns.map(col => col.name)];
+        for (const row of table.rows || []) matrix.push(columns.map(col => {
+          const value = row[col.key];
+          return typeof value === "string" || typeof value === "number" ? String(value) : "";
+        }));
+        return { name:table.name, matrix };
+      });
+      if (!sheetData.length) throw new Error("La exportación no contiene tablas con una columna OPA.");
+    }
     const all = [], sheets = [], skipped = [];
-    for (const name of workbook.SheetNames) {
-      const matrix = xlsx.utils.sheet_to_json(workbook.Sheets[name], { header:1, raw:false, defval:"", blankrows:false });
+    for (const { name, matrix } of sheetData) {
       let headerIndex = -1;
       for (let i = 0; i < Math.min(30, matrix.length); i++) {
         if (matrix[i].some(cell => aliases.opa.includes(normalize(cell)))) { headerIndex = i; break; }
@@ -329,7 +356,8 @@
           if (file.size > 20 * 1024 * 1024) throw new Error("supera los 20 MB");
           const parsed = parseWorkbook(xlsx, await file.arrayBuffer());
           if (!parsed.rows.length) throw new Error("no tiene una columna OPA con datos");
-          parsedFiles.push({ file, parsed });
+          // Store only the analysis and file metadata, not the entire SeaTable archive.
+          parsedFiles.push({ file:{ name:file.name, size:file.size, lastModified:file.lastModified }, parsed });
         } catch (e) { errors.push(file.name + ": " + e.message); }
       }
       if (current !== loadNumber) return;
