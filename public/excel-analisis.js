@@ -289,13 +289,28 @@
     return result;
   }
   function shareStatus(text) { byId("share-status").textContent = text; }
+  const sharedDateFormatter = new Intl.DateTimeFormat("es-CO", {
+    dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota"
+  });
+  function sharedDate(value) {
+    const date = new Date(value || "");
+    return Number.isFinite(date.getTime()) ? sharedDateFormatter.format(date) : "";
+  }
   function drawShared() {
     const box = byId("shared-list");
     box.replaceChildren();
+    const latest = [...sharedFiles.values()]
+      .map(file => Date.parse(file.uploadedAt || ""))
+      .filter(Number.isFinite)
+      .sort((a, b) => b - a)[0];
+    if (latest !== undefined) {
+      box.append(element("p", "Última publicación · " + sharedDate(latest) + " (hora de Colombia)"));
+    }
     for (const file of sharedFiles.values()) {
       const line = element("div", null, "excel-library-row");
       line.append(element("span", file.name + " · " + file.rows.length.toLocaleString("es") + " OPAs" +
-        (file.uploadedBy ? " · " + file.uploadedBy : "")));
+        (file.uploadedBy ? " · " + file.uploadedBy : "") +
+        (sharedDate(file.uploadedAt) ? " · Compartido " + sharedDate(file.uploadedAt) : "")));
       box.append(line);
     }
     if (!sharedFiles.size) box.append(element("p", "No hay análisis compartidos cargados."));
