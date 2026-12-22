@@ -360,10 +360,23 @@
   }
   byId("share-local").onclick = () => publishLocal();
   byId("share-refresh").onclick = refreshShared;
-  window.ExcelAnalysis = { open:refreshShared };
+  let localReady = false, syncing = false;
+  async function syncShared() {
+    if (!localReady || syncing) return;
+    syncing = true;
+    try {
+      // Reanuda publicaciones pendientes de visitas anteriores cuando hay sesión.
+      if (sessionToken() && localFiles.some(item => !item.sharedId)) await publishLocal();
+      else await refreshShared();
+    } finally { syncing = false; }
+  }
+  window.ExcelAnalysis = { open:syncShared };
   setInterval(() => {
-    if (!document.hidden && byId("file").closest("#tab-excel")?.classList.contains("active")) refreshShared();
+    if (!document.hidden && byId("file").closest("#tab-excel")?.classList.contains("active")) syncShared();
   }, 60000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && byId("file").closest("#tab-excel")?.classList.contains("active")) syncShared();
+  });
   let db, writes = Promise.resolve();
   function openStorage() {
     return new Promise((resolve, reject) => {
@@ -431,6 +444,8 @@
     } finally {
       byId("file").disabled = false;
       byId("clear").disabled = !localFiles.length;
+      localReady = true;
+      if (byId("file").closest("#tab-excel")?.classList.contains("active")) syncShared();
     }
   })();
   byId("file").addEventListener("change", async event => {
