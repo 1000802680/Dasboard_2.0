@@ -296,6 +296,18 @@
     const date = new Date(value || "");
     return Number.isFinite(date.getTime()) ? sharedDateFormatter.format(date) : "";
   }
+  const fileNameKey = name => String(name || "").trim().toLocaleLowerCase("es");
+  function latestPublications(files) {
+    const latest = new Map();
+    for (const file of files) {
+      const key = fileNameKey(file.name);
+      const previous = latest.get(key);
+      if (!previous || (Date.parse(file.uploadedAt) || 0) > (Date.parse(previous.uploadedAt) || 0)) {
+        latest.set(key, file);
+      }
+    }
+    return [...latest.values()].sort((a, b) => (Date.parse(b.uploadedAt) || 0) - (Date.parse(a.uploadedAt) || 0));
+  }
   function drawShared() {
     const box = byId("shared-list");
     box.replaceChildren();
@@ -327,15 +339,17 @@
       if (sharedSession !== token) { sharedFiles.clear(); sharedSession = token; }
       const result = await sharedApi("list");
       const next = new Map();
-      for (const meta of result.files) {
+      // Una nueva publicación con el mismo nombre reemplaza la versión visible.
+      for (const meta of latestPublications(result.files)) {
         let file = sharedFiles.get(meta.id);
         if (!file) file = (await sharedApi("get", { ids:[meta.id] })).files[0];
         if (file) next.set(meta.id, file);
       }
       if (sessionToken() !== token) return;
+      const changed = sharedFiles.size !== next.size || [...next.keys()].some(id => !sharedFiles.has(id));
       sharedFiles = next;
-      drawShared(); updateLocal();
-      shareStatus(sharedFiles.size + " análisis compartidos disponibles.");
+      if (changed) { drawShared(); updateLocal(); }
+      shareStatus(sharedFiles.size + " análisis compartidos disponibles · Consultado " + sharedDate(Date.now()) + " (hora de Colombia).");
     } catch (e) { shareStatus(e.message); }
     finally { refreshing = false; }
   }
@@ -413,7 +427,8 @@
     if (!localFiles.length) { box.append(element("p", "No hay archivos seleccionados.")); return; }
     localFiles.forEach((item, index) => {
       const line = element("div", null, "excel-library-row");
-      line.append(element("span", item.file.name + " · " + item.parsed.rows.length.toLocaleString("es") + " OPAs"));
+      line.append(element("span", item.file.name + " · " + item.parsed.rows.length.toLocaleString("es") + " OPAs" +
+        (item.sharedId ? " · Publicado" : " · Local, pendiente de publicar")));
       const remove = element("button", "Quitar");
       remove.type = "button";
       remove.onclick = () => { localFiles.splice(index, 1); updateLocal(); saveLocal(); };
@@ -422,7 +437,11 @@
   }
   function updateLocal() {
     drawLocalFiles();
-    const sources = [...localFiles.map(item => item.parsed), ...sharedFiles.values()];
+    const sharedNames = new Set([...sharedFiles.values()].map(file => fileNameKey(file.name)));
+    const sources = [
+      ...localFiles.filter(item => !item.sharedId || !sharedNames.has(fileNameKey(item.file.name))).map(item => item.parsed),
+      ...sharedFiles.values()
+    ];
     if (!sources.length) {
       rows = []; byId("results").hidden = true;
       message("Selecciona uno o varios archivos para analizarlos en este navegador."); return;
