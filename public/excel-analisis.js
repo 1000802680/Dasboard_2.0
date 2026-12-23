@@ -110,6 +110,7 @@
         if (!validOPA(opa)) continue;
         const status = get("status");
         let rank = stageIndex(status), stageDate = 0;
+        const createdDate = dateIndexes[0] >= 0 ? dateValue(cells[dateIndexes[0]]) : 0;
         const inferStage = rank < 0;
         dateIndexes.forEach((col, i) => {
           if (col >= 0 && text(cells[col]) && !["PENDIENTE", "N A", "-"].includes(text(cells[col]).toUpperCase())) {
@@ -122,7 +123,7 @@
         }
         all.push({ opa, sheet:name, brand:get("brand") || name, project:get("project") || "Sin proyecto",
           type:get("type") || "Sin tipo", product:get("product"), status:rank >= 0 ? stages[rank] : (status || "Sin estado"),
-          rank, modified:dateValue(get("modified")), stageDate });
+          rank, modified:dateValue(get("modified")), createdDate, stageDate });
       }
     }
     return { rows:dedupeRows(all), sheets, skipped, total:all.length };
@@ -132,9 +133,13 @@
     for (const row of all) {
       const key = row.opa.toUpperCase().replace(/\s+/g, "");
       const old = unique.get(key);
-      if (!old || (row.modified && old.modified && row.modified !== old.modified ? row.modified > old.modified
+      const replace = !old || (row.modified && old.modified && row.modified !== old.modified ? row.modified > old.modified
           : row.stageDate !== old.stageDate && row.stageDate && old.stageDate ? row.stageDate > old.stageDate
-          : row.rank >= old.rank)) unique.set(key, row);
+          : row.rank >= old.rank);
+      if (replace) {
+        if (old && old.createdDate) row.createdDate = row.createdDate ? Math.min(row.createdDate, old.createdDate) : old.createdDate;
+        unique.set(key, row);
+      } else if (old && !old.createdDate && row.createdDate) old.createdDate = row.createdDate;
     }
     return [...unique.values()];
   }
@@ -154,12 +159,12 @@
     const from = dateValue(byId("date-from").value);
     const to = dateValue(byId("date-to").value);
     return rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value) &&
-      ((!from && !to) || (row.stageDate && (!from || row.stageDate >= from) && (!to || row.stageDate < to + 86400000))));
+      ((!from && !to) || (row.createdDate && (!from || row.createdDate >= from) && (!to || row.createdDate < to + 86400000))));
   }
   function refreshGlobalFilters() {
     let eligible = rows.filter(row => {
       const from = dateValue(byId("date-from").value), to = dateValue(byId("date-to").value);
-      return ((!from && !to) || (row.stageDate && (!from || row.stageDate >= from) && (!to || row.stageDate < to + 86400000)));
+      return ((!from && !to) || (row.createdDate && (!from || row.createdDate >= from) && (!to || row.createdDate < to + 86400000)));
     });
     for (const [id, label, key] of globalFilterDefs) {
       fillSelect(id, label, eligible.map(row => row[key]));
@@ -275,7 +280,7 @@
     byId("download-report").disabled = !filtered.length;
     byId("detail-count").textContent = filtered.length.toLocaleString("es") + " OPAs encontradas";
     const table = element("table"), head = element("thead"), hr = element("tr"), body = element("tbody");
-    ["OPA","Marca","Proyecto","Tipo de producto","Última fecha de etapa","Estado"].forEach(h => hr.append(element("th", h)));
+    ["OPA","Marca","Proyecto","Tipo de producto","Fecha de creación","Último estado"].forEach(h => hr.append(element("th", h)));
     head.append(hr);
     filtered.slice(0,detailLimit).forEach(r => {
       const tr = element("tr");
@@ -285,7 +290,7 @@
       copy.type = "button"; copy.title = "Copiar número de OPA"; copy.setAttribute("aria-label", "Copiar OPA " + r.opa);
       copy.addEventListener("click", () => copyOPA(r.opa, copy));
       opaCell.append(copy); tr.append(opaCell);
-      [r.brand,r.project,r.type,r.stageDate ? new Date(r.stageDate).toLocaleDateString("es-CO", { timeZone:"UTC" }) : "—",r.status].forEach(v => tr.append(element("td",v)));
+      [r.brand,r.project,r.type,r.createdDate ? new Date(r.createdDate).toLocaleDateString("es-CO", { timeZone:"UTC" }) : "—",r.status].forEach(v => tr.append(element("td",v)));
       body.append(tr);
     });
     table.append(head,body);
@@ -353,7 +358,7 @@
         "Proyecto": row.project,
         "Tipo de producto": row.type,
         "Nombre del producto": row.product || "",
-        "Última fecha de etapa": row.stageDate ? new Date(row.stageDate).toLocaleDateString("es-CO", { timeZone:"UTC" }) : "",
+        "Fecha de creación (Concepto enviado)": row.createdDate ? new Date(row.createdDate).toLocaleDateString("es-CO", { timeZone:"UTC" }) : "",
         "Estado": row.status
       }));
       const workbook = xlsx.utils.book_new();
@@ -374,6 +379,8 @@
   function showFiles(files) {
       rows = dedupeRows(files.flatMap(f => f.rows));
       sheetNames = [...new Set(files.flatMap(f => f.sheets))]; detailLimit = 100;
+      const rowsWithCreationDate = rows.filter(row => row.createdDate).length;
+      byId("date-coverage").textContent = rowsWithCreationDate.toLocaleString("es") + " de " + rows.length.toLocaleString("es") + " OPAs tienen fecha de Concepto enviado.";
       refreshGlobalFilters();
       byId("results").hidden = false;
       renderOPASearch();

@@ -15,6 +15,7 @@
 .excel-date-filter input,.excel-date-filter button { min-height:40px; padding:8px 11px; border:1px solid #c7d7eb; border-radius:9px; background:#fff; color:#17243b; font:inherit; }
 .excel-date-filter button { cursor:pointer; background:#edf4ff; color:#2146a0; font-weight:700; }
 .excel-date-filter p { flex-basis:100%; margin:0; color:#526581; font-size:12px; }
+.excel-date-filter #excel-date-coverage { color:#2146a0; font-weight:700; }
 .excel-filters { grid-template-columns:repeat(auto-fit,minmax(155px,1fr)); }
 .excel-filters label { display:grid; gap:5px; color:#425571; font-size:13px; font-weight:700; }
 .excel-filters select { width:100%; min-width:0; padding:10px; border:1px solid #c7d7eb; border-radius:10px; background:white; color:#17243b; }

@@ -19,8 +19,8 @@ const report = {
   name: path.basename(input),
   uploadedAt: new Date().toISOString(),
   sheets: parsed.sheets,
-  rows: parsed.rows.map(({ opa, sheet, brand, project, type, product, status, rank, modified, stageDate }) =>
-    ({ opa, sheet, brand, project, type, product, status, rank, modified, stageDate }))
+  rows: parsed.rows.map(({ opa, sheet, brand, project, type, product, status, rank, modified, createdDate, stageDate }) =>
+    ({ opa, sheet, brand, project, type, product, status, rank, modified, createdDate, stageDate }))
 };
 fs.writeFileSync(path.join(root, "public/excel-publicado.json"), JSON.stringify(report));
 console.log("Informe preparado: " + report.rows.length + " OPAs en " + report.sheets.length + " hojas.");

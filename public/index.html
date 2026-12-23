@@ -4210,11 +4210,12 @@
           </label>
           <div id="excel-opa-results" aria-live="polite"></div>
         </section>
-        <div class="excel-date-filter" aria-label="Filtrar por fecha de última etapa">
-          <label>Última fecha de etapa · Desde<input id="excel-date-from" type="date"></label>
+        <div class="excel-date-filter" aria-label="Filtrar por fecha de creación según Concepto enviado">
+          <label>Fecha de creación · Desde<input id="excel-date-from" type="date"></label>
           <label>Hasta<input id="excel-date-to" type="date"></label>
           <button type="button" id="excel-date-clear">Limpiar fechas</button>
-          <p>Se muestran las OPAs cuya última fecha de etapa cae en el rango. La tabla conserva su último estado conocido.</p>
+          <p>Se usa la fecha de “Concepto enviado” como fecha de creación, incluso si la OPA ya avanzó. La tabla muestra su último estado conocido.</p>
+          <p id="excel-date-coverage" role="status"></p>
         </div>
         <div class="excel-filters">
           <label>Hoja<select id="excel-sheet"></select></label>
