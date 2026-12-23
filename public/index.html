@@ -245,6 +245,8 @@
     }
 
     .filters { position: relative; z-index: 20; overflow: visible; }
+    .filters .filter-group { display:none !important; }
+    .filters { display:flex; justify-content:flex-end; padding:0; margin-bottom:10px; border:0; background:transparent; box-shadow:none; }
     .filter-group:has(.global-multi-filter) { position: relative; }
     .global-multi-filter { position: relative; width: 100%; }
     .global-multi-trigger {
@@ -4180,6 +4182,12 @@
           </label>
           <div id="excel-opa-results" aria-live="polite"></div>
         </section>
+        <div class="excel-date-filter" aria-label="Filtrar por fecha de última etapa">
+          <label>Última fecha de etapa · Desde<input id="excel-date-from" type="date"></label>
+          <label>Hasta<input id="excel-date-to" type="date"></label>
+          <button type="button" id="excel-date-clear">Limpiar fechas</button>
+          <p>Se muestran las OPAs cuya última fecha de etapa cae en el rango. La tabla conserva su último estado conocido.</p>
+        </div>
         <div class="excel-filters">
           <label>Hoja<select id="excel-sheet"></select></label>
           <label>Marca<select id="excel-brand"></select></label>

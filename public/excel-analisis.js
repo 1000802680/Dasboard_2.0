@@ -149,8 +149,18 @@
     ["sheet", "Todas las hojas", "sheet"], ["brand", "Todas las marcas", "brand"],
     ["project", "Todos los proyectos", "project"], ["type", "Todos los tipos", "type"]
   ];
+  function filteredRows() {
+    const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
+    const from = dateValue(byId("date-from").value);
+    const to = dateValue(byId("date-to").value);
+    return rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value) &&
+      ((!from && !to) || (row.stageDate && (!from || row.stageDate >= from) && (!to || row.stageDate < to + 86400000))));
+  }
   function refreshGlobalFilters() {
-    let eligible = rows;
+    let eligible = rows.filter(row => {
+      const from = dateValue(byId("date-from").value), to = dateValue(byId("date-to").value);
+      return ((!from && !to) || (row.stageDate && (!from || row.stageDate >= from) && (!to || row.stageDate < to + 86400000)));
+    });
     for (const [id, label, key] of globalFilterDefs) {
       fillSelect(id, label, eligible.map(row => row[key]));
       const value = byId(id).value;
@@ -223,8 +233,7 @@
     byId("matrix").replaceChildren(table);
   }
   function render() {
-    const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
-    const list = rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value));
+    const list = filteredRows();
     const cancelled = list.filter(r => r.rank === 8).length;
     const closed = list.filter(r => r.rank === 7).length;
     const active = list.length - cancelled;
@@ -266,7 +275,7 @@
     byId("download-report").disabled = !filtered.length;
     byId("detail-count").textContent = filtered.length.toLocaleString("es") + " OPAs encontradas";
     const table = element("table"), head = element("thead"), hr = element("tr"), body = element("tbody");
-    ["OPA","Marca","Proyecto","Tipo de producto","Estado"].forEach(h => hr.append(element("th", h)));
+    ["OPA","Marca","Proyecto","Tipo de producto","Última fecha de etapa","Estado"].forEach(h => hr.append(element("th", h)));
     head.append(hr);
     filtered.slice(0,detailLimit).forEach(r => {
       const tr = element("tr");
@@ -276,7 +285,7 @@
       copy.type = "button"; copy.title = "Copiar número de OPA"; copy.setAttribute("aria-label", "Copiar OPA " + r.opa);
       copy.addEventListener("click", () => copyOPA(r.opa, copy));
       opaCell.append(copy); tr.append(opaCell);
-      [r.brand,r.project,r.type,r.status].forEach(v => tr.append(element("td",v)));
+      [r.brand,r.project,r.type,r.stageDate ? new Date(r.stageDate).toLocaleDateString("es-CO", { timeZone:"UTC" }) : "—",r.status].forEach(v => tr.append(element("td",v)));
       body.append(tr);
     });
     table.append(head,body);
@@ -294,7 +303,7 @@
     const box = byId("opa-results");
     box.replaceChildren();
     if (!query) return;
-    const matches = rows.filter(row => normalize(row.opa).includes(query));
+    const matches = filteredRows().filter(row => normalize(row.opa).includes(query));
     matches.sort((a, b) => Number(normalize(b.opa) === query) - Number(normalize(a.opa) === query));
     if (!matches.length) {
       box.append(element("p", "No se encontró esa OPA en los archivos cargados."));
@@ -322,6 +331,13 @@
     detailKeys.forEach(key => { byId("detail-" + key).value = ""; });
     changeDetail();
   };
+  ["date-from", "date-to"].forEach(id => byId(id).addEventListener("change", () => {
+    refreshGlobalFilters(); detailLimit = 100; render(); renderOPASearch();
+  }));
+  byId("date-clear").addEventListener("click", () => {
+    byId("date-from").value = ""; byId("date-to").value = "";
+    refreshGlobalFilters(); detailLimit = 100; render(); renderOPASearch();
+  });
   byId("download-report").addEventListener("click", async () => {
     const matches = filteredDetailRows(detailSource);
     if (!matches.length) return;
@@ -337,6 +353,7 @@
         "Proyecto": row.project,
         "Tipo de producto": row.type,
         "Nombre del producto": row.product || "",
+        "Última fecha de etapa": row.stageDate ? new Date(row.stageDate).toLocaleDateString("es-CO", { timeZone:"UTC" }) : "",
         "Estado": row.status
       }));
       const workbook = xlsx.utils.book_new();
@@ -350,10 +367,9 @@
       button.disabled = !filteredDetailRows(detailSource).length;
     }
   });
-  ["sheet","brand","project","type"].forEach(id => byId(id).addEventListener("change", () => { detailLimit = 100; refreshGlobalFilters(); render(); }));
+  ["sheet","brand","project","type"].forEach(id => byId(id).addEventListener("change", () => { detailLimit = 100; refreshGlobalFilters(); render(); renderOPASearch(); }));
   byId("group").addEventListener("change", () => {
-    const filters = [["sheet","sheet"],["brand","brand"],["project","project"],["type","type"]];
-    renderMatrix(rows.filter(row => filters.every(([id,key]) => !byId(id).value || row[key] === byId(id).value)));
+    renderMatrix(filteredRows());
   });
   function showFiles(files) {
       rows = dedupeRows(files.flatMap(f => f.rows));
