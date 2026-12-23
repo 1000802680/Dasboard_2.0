@@ -245,8 +245,6 @@
     }
 
     .filters { position: relative; z-index: 20; overflow: visible; }
-    .filters .filter-group { display:none !important; }
-    .filters { display:flex; justify-content:flex-end; padding:0; margin-bottom:10px; border:0; background:transparent; box-shadow:none; }
     .filter-group:has(.global-multi-filter) { position: relative; }
     .global-multi-filter { position: relative; width: 100%; }
     .global-multi-trigger {
@@ -2606,12 +2604,24 @@
       text-shadow: 0 1px 1px rgba(0,0,0,0.25);
     }
 
-    /* Modo temporal mientras se actualizan los datos principales. */
-    #btn-tab-dashboard, #btn-tab-analisis, #btn-tab-busqueda,
-    #btn-tab-registros, #btn-tab-historial { display:none !important; }
-
     .tab-content { display: none; }
     .tab-content.active { display: block; }
+    body.fuente-selector-activa .container > :not(#selector-fuente) { display:none !important; }
+    #selector-fuente { margin:8px auto 24px; max-width:1050px; }
+    #selector-fuente h2 { margin:0 0 8px; color:#18377e; font-size:clamp(24px,3vw,34px); }
+    #selector-fuente > p { margin:0 0 22px; color:#526581; }
+    .fuente-opciones { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
+    .fuente-opcion { display:flex; flex-direction:column; align-items:flex-start; gap:12px; min-height:190px; padding:24px; border:1px solid #c7d7eb; border-radius:20px; background:linear-gradient(140deg,#fff,#f4f8ff); box-shadow:0 10px 25px rgba(15,23,42,.07); text-align:left; cursor:pointer; transition:transform .18s ease,box-shadow .18s ease,border-color .18s ease; }
+    .fuente-opcion:hover { transform:translateY(-3px); border-color:#7da8ed; box-shadow:0 16px 32px rgba(37,84,207,.14); }
+    .fuente-opcion.excel { background:linear-gradient(140deg,#f0f6ff,#e7fbf6); }
+    .fuente-opcion .fuente-icono { display:grid; place-items:center; width:48px; height:48px; border-radius:14px; background:#e4edff; font-size:24px; }
+    .fuente-opcion strong { color:#17243b; font-size:19px; }
+    .fuente-opcion span:last-child { color:#526581; font-size:14px; line-height:1.5; }
+    .fuente-cambiar { margin-left:auto; padding:9px 13px; border:1px solid #bfd0ee; border-radius:10px; background:#fff; color:#2146a0; font:inherit; font-size:13px; font-weight:750; cursor:pointer; }
+    body.fuente-seatable .app-tabs .tab-btn:not(#btn-tab-dashboard):not(#btn-tab-registros) { display:none !important; }
+    body.fuente-excel .filters, body.fuente-excel .filters-actions { display:none !important; }
+    body.fuente-excel .app-tabs .tab-btn:not(#btn-tab-excel) { display:none !important; }
+    @media(max-width:700px) { .fuente-opciones { grid-template-columns:1fr; } .fuente-opcion { min-height:155px; } }
 
     /* =========================
        PESTAÑA — ANÁLISIS POR DÍAS
@@ -3545,7 +3555,7 @@
   </style>
 </head>
 
-<body>
+<body class="fuente-selector-activa">
 
   <!-- =========================
        HEADER
@@ -3583,6 +3593,23 @@
   </div>
 
   <div class="container">
+
+    <section id="selector-fuente" aria-labelledby="selector-fuente-titulo">
+      <h2 id="selector-fuente-titulo">¿Dónde quieres consultar la información?</h2>
+      <p>Elige una fuente para abrir las pestañas correspondientes.</p>
+      <div class="fuente-opciones">
+        <button type="button" class="fuente-opcion" onclick="seleccionarFuenteDatos('seatable')">
+          <span class="fuente-icono" aria-hidden="true">🗄️</span>
+          <strong>Base de datos SeaTable · principal</strong>
+          <span>Abre el Dashboard y los Registros de base conectados a SeaTable.</span>
+        </button>
+        <button type="button" class="fuente-opcion excel" onclick="seleccionarFuenteDatos('excel')">
+          <span class="fuente-icono" aria-hidden="true">📗</span>
+          <strong>Base de datos Excel · secundaria</strong>
+          <span>Abre el análisis del informe Excel publicado para consultar OPAs, fechas y estados.</span>
+        </button>
+      </div>
+    </section>
 
     <!-- ERROR -->
 
@@ -3740,7 +3767,7 @@
       <button id="btn-tab-analisis" type="button" class="tab-btn" data-tab="dias" onclick="cambiarTab('dias')">
         📅 Análisis por Días
       </button>
-      <button id="btn-tab-excel" type="button" class="tab-btn active" data-tab="excel" onclick="cambiarTab('excel')">
+      <button id="btn-tab-excel" type="button" class="tab-btn" data-tab="excel" onclick="cambiarTab('excel')">
         📗 Análisis de datos Excel
       </button>
       <button id="btn-tab-busqueda" type="button" class="tab-btn" data-tab="busqueda" onclick="cambiarTab('busqueda')">
@@ -3752,6 +3779,7 @@
       <button id="btn-tab-historial" type="button" class="tab-btn" data-tab="historial" onclick="cambiarTab('historial')" style="display:none;">
         📋 Historial Auditoría
       </button>
+      <button id="btn-cambiar-fuente" type="button" class="fuente-cambiar" onclick="mostrarSelectorFuente()">Cambiar fuente</button>
     </nav>
 
     <!-- =========================
@@ -4136,7 +4164,7 @@
        (nueva pestaña: tarjetas 4 + filtro últimos N días + tabla matriz día × 8 estados)
   ========================= -->
 
-  <div id="tab-excel" class="tab-content active">
+  <div id="tab-excel" class="tab-content">
     <section class="excel-analysis" aria-labelledby="excel-title">
       <header class="excel-hero" hidden>
         <div><span class="excel-eyebrow">Análisis de archivos</span><h2 id="excel-title">Análisis de datos Excel</h2>
@@ -9910,6 +9938,32 @@
        TABS — CAMBIAR PESTAÑAS (Dashboard / Análisis por Días)
     ===================================================== */
 
+    function mostrarSelectorFuente() {
+      try { detenerPolling(); } catch(_) {}
+      document.body.classList.remove('fuente-seatable', 'fuente-excel');
+      document.body.classList.add('fuente-selector-activa');
+      document.querySelectorAll('.app-tabs .tab-btn').forEach(function(button) { button.classList.remove('active'); });
+      document.querySelectorAll('.tab-content').forEach(function(panel) { panel.classList.remove('active'); });
+    }
+
+    function seleccionarFuenteDatos(fuente) {
+      document.body.classList.remove('fuente-selector-activa', 'fuente-seatable', 'fuente-excel');
+      if (fuente === 'seatable') {
+        document.body.classList.add('fuente-seatable');
+        if (!window.__dashboardCargaIniciada) {
+          window.__dashboardCargaIniciada = true;
+          try { cargarDatos(); } catch(_) {}
+        }
+        cambiarTab('dashboard');
+      } else if (fuente === 'excel') {
+        try { detenerPolling(); } catch(_) {}
+        document.body.classList.add('fuente-excel');
+        cambiarTab('excel');
+      } else {
+        document.body.classList.add('fuente-selector-activa');
+      }
+    }
+
     function cambiarTab(tabKey) {
       try {
         if (tabKey === 'dias') {
@@ -14725,7 +14779,7 @@
       } catch(_) {}
 
       try {
-        cargarDatos();
+        window.__dashboardCargaIniciada = false;
         try { _authInitAlArranque(); } catch(_) {}
       } catch (e) {
         try {
